@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#070b18" />
+  <link rel="manifest" href="/manifest.json" />
+  <title>SKYCAP — Live 9-Dot Tower Skyline</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- Top HUD -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none">
+            <rect x="4" y="10" width="5" height="11" rx="1" fill="currentColor" opacity="0.6" />
+            <rect x="10" y="5" width="5" height="16" rx="1" fill="currentColor" />
+            <rect x="16" y="12" width="4" height="9" rx="1" fill="currentColor" opacity="0.5" />
+            <path d="M8.5 4.5H16.5L15 2.5H10L8.5 4.5Z" fill="#fbbf24" />
+          </svg>
+        </div>
+        <div>
+          <span class="brand-name">SKYCAP</span>
+          <span class="brand-sub">Live 9-Dot Passcode Skyline</span>
+        </div>
+      </div>
+
+      <nav class="nav-pills">
+        <button id="btn-focus-mine" class="pill-btn" title="Pan to your active tower">My Tower</button>
+        <button id="btn-focus-tallest-active" class="pill-btn" title="Pan to tallest active tower">Tallest Active</button>
+        <button id="btn-focus-tallest" class="pill-btn" title="Pan to tallest tower overall">All-Time Peak</button>
+        <button id="btn-shop" class="pill-btn shop-pill" title="Buy & equip 10 fancy tower tops">Tower Tops</button>
+        <button id="btn-leaderboard" class="pill-btn accent-pill">Leaderboard</button>
+      </nav>
+
+      <div class="topbar-right">
+        <button id="btn-buy-credits" class="stat-chip credits-chip credits-btn" title="Purchase Credits (Google Play ready)">
+          <span class="credit-icon">&#9670;</span>
+          <strong id="credits-count">150</strong> CR
+          <span class="plus-pill">+ Buy</span>
+        </button>
+        <div class="stat-chip" title="Players active on the skyline">
+          <span class="live-dot"></span>
+          <span id="online-count">0</span> online
+        </div>
+        <button id="btn-bots" class="icon-pill" title="Toggle simulated online players">
+          Bots: <strong id="bots-status">ON</strong>
+        </button>
+        <button id="btn-sound" class="icon-pill" title="Toggle synth sound effects">SFX: ON</button>
+        <button id="btn-profile" class="profile-chip" title="Change callsign or tower color">
+          <span id="profile-dot" class="color-dot"></span>
+          <span id="profile-name">Guest</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Split Area -->
+    <main class="workspace">
+      <!-- Interactive Skyline Viewport -->
+      <section class="skyline-stage">
+        <canvas id="skyline-canvas"></canvas>
+
+        <!-- Big Celebration / Alert Banner -->
+        <div id="skyline-banner" class="skyline-banner hidden"></div>
+
+        <!-- Floating Live Feed -->
+        <aside class="live-feed" aria-label="Live activity feed">
+          <div class="feed-header">
+            <span class="live-dot small"></span>
+            <span>LIVE SKYLINE FEED</span>
+          </div>
+          <ul id="feed-list" class="feed-list"></ul>
+        </aside>
+
+        <!-- Bottom Controls Hint & Pan Buttons -->
+        <div class="stage-controls">
+          <button id="btn-pan-left" class="pan-btn" title="Pan Left (A / Left Arrow)">&larr;</button>
+          <button id="btn-ground" class="ground-btn" title="Drop back to street level (G)">Ground</button>
+          <span id="alt-badge" class="alt-badge">ALT 0F</span>
+          <span class="stage-hint">Click any tower to fly to its <strong>TOP</strong> &bull; Drag 2D / Scroll &bull; <kbd>Space</kbd> builds</span>
+          <button id="btn-pan-right" class="pan-btn" title="Pan Right (D / Right Arrow)">&rarr;</button>
+        </div>
+      </section>
+
+      <!-- Right Action / Inspect Sidebar -->
+      <aside class="side-panel">
+        <div class="panel-tabs">
+          <button id="tab-mine" class="tab-btn active">My Tower</button>
+          <button id="tab-inspect" class="tab-btn">Inspect / Cap</button>
+        </div>
+
+        <!-- MY TOWER VIEW -->
+        <div id="view-mine" class="panel-body">
+          <!-- Sub-state A: Create New Tower -->
+          <div id="mine-create" class="stack">
+            <div id="mine-uncap-quick" class="uncap-quick-card hidden">
+              <div class="pad-header">
+                <span class="pad-label">Your Capped Towers</span>
+                <span class="badge gold">Pay CR to Uncap</span>
+              </div>
+              <div id="mine-capped-list" class="capped-quick-list"></div>
+            </div>
+
+            <div class="section-intro">
+              <h2>Raise a New Tower</h2>
+              <p>Draw a secret <strong>6–9 dot seal</strong>. Your pattern <strong>never flashes publicly</strong>—only someone who knows the exact stroke order can cap you.</p>
+            </div>
+
+            <div class="pad-card">
+              <div class="pad-header">
+                <span class="pad-label">Draw Your 9-Dot Seal</span>
+                <span id="create-complexity" class="badge muted">Connect 6+ dots</span>
+              </div>
+              <canvas id="create-pad" class="pattern-pad" width="260" height="260"></canvas>
+              <div class="pad-actions">
+                <button id="btn-create-clear" class="btn secondary">Clear</button>
+                <button id="btn-create-submit" class="btn primary" disabled>Raise Tower</button>
+              </div>
+              <div id="create-error" class="form-msg error hidden"></div>
+            </div>
+
+            <div class="tips-box">
+              <div class="tip-row"><span class="dot-pill simple">6 dots</span> <strong>+24% speed</strong> &bull; Swift build pace</div>
+              <div class="tip-row"><span class="dot-pill standard">7 dots</span> <strong>+6% speed</strong> &bull; Balanced build pace</div>
+              <div class="tip-row"><span class="dot-pill fortress">8–9 dots</span> <strong>Fortress</strong> &bull; Maximum pattern combinations</div>
+            </div>
+          </div>
+
+          <!-- Sub-state B: Manage Active Tower -->
+          <div id="mine-active" class="stack hidden">
+            <div class="tower-hero-card">
+              <div class="hero-top">
+                <div>
+                  <div class="eyebrow">YOUR ACTIVE TOWER</div>
+                  <div class="hero-height"><span id="mine-floors">1</span><span class="unit">F</span></div>
+                </div>
+                <div class="hero-badges">
+                  <span id="mine-rank" class="badge accent">#1</span>
+                  <span id="mine-tier" class="badge">Standard</span>
+                </div>
+              </div>
+
+              <div class="meter-row">
+                <div class="meter-labels">
+                  <span>Next auto-floor (+2 CR)</span>
+                  <span id="mine-speed">1.0x speed</span>
+                </div>
+                <div class="progress-track"><div id="mine-growth-bar" class="progress-fill"></div></div>
+              </div>
+            </div>
+
+            <button id="btn-boost" class="boost-btn">
+              <span class="boost-title">BUILD +1 FLOOR</span>
+              <span id="boost-sub" class="boost-sub">Press Space &bull; Earns +6 CR per floor</span>
+              <div id="boost-cd-bar" class="boost-cd-bar"></div>
+            </button>
+
+            <div id="mine-intrusion-box" class="alert-box hidden">
+              <strong>Intrusion Alert:</strong> <span id="mine-intrusion-text"></span>
+            </div>
+
+            <div class="seal-manage-card">
+              <div class="pad-header">
+                <span class="pad-label">Your Secret Seal (<span id="mine-dots-count">0</span> dots)</span>
+                <div class="inline-btns">
+                  <button id="btn-toggle-my-seal" class="mini-btn">Hide</button>
+                  <button id="btn-open-reseal" class="mini-btn warn">Re-Seal</button>
+                </div>
+              </div>
+
+              <div id="mine-seal-preview-wrap" class="seal-preview-wrap">
+                <canvas id="mine-seal-preview" width="160" height="160"></canvas>
+                <div id="mine-seal-hidden" class="seal-hidden-mask hidden">Seal hidden from screen</div>
+              </div>
+
+              <!-- Inline Re-Seal Pad -->
+              <div id="reseal-drawer" class="reseal-drawer hidden">
+                <p class="small-note">Draw a new secret 6–9 dot seal to rotate your tower's passcode.</p>
+                <canvas id="reseal-pad" class="pattern-pad compact" width="220" height="220"></canvas>
+                <div class="pad-actions">
+                  <button id="btn-reseal-cancel" class="btn secondary">Cancel</button>
+                  <button id="btn-reseal-submit" class="btn warn-btn" disabled>Apply New Seal</button>
+                </div>
+                <div id="reseal-error" class="form-msg error hidden"></div>
+              </div>
+            </div>
+
+            <div class="stats-grid">
+              <div class="mini-stat">
+                <span class="mini-label">Failed Raids</span>
+                <strong id="mine-failed-raids">0</strong>
+              </div>
+              <div class="mini-stat">
+                <span class="mini-label">Your Caps</span>
+                <strong id="mine-my-caps">0</strong>
+              </div>
+              <div class="mini-stat">
+                <span class="mini-label">Cap Score</span>
+                <strong id="mine-cap-score">0</strong>
+              </div>
+            </div>
+
+            <button id="btn-open-shop-inline" class="btn secondary shop-cta-btn">
+              Customize Tower Top (<span id="mine-equipped-top-name">Default Spire</span>)
+            </button>
+          </div>
+        </div>
+
+        <!-- INSPECT / CAP VIEW -->
+        <div id="view-inspect" class="panel-body hidden">
+          <div id="inspect-empty" class="empty-state">
+            <div class="empty-icon">&#127961;</div>
+            <h3>Select a Rival Tower</h3>
+            <p>Click any rising tower on the skyline to watch its 9-dot seal flash live and attempt to <strong>CAP</strong> it permanently.</p>
+          </div>
+
+          <!-- Active Rival Tower -->
+          <div id="inspect-active" class="stack hidden">
+            <div class="rival-header-card">
+              <div class="rival-row">
+                <div>
+                  <div class="eyebrow">TARGET TOWER</div>
+                  <h3 id="target-owner" class="target-name">NOVA</h3>
+                </div>
+                <div class="hero-height small"><span id="target-floors">14</span><span class="unit">F</span></div>
+              </div>
+              <div class="rival-meta">
+                <span id="target-dots" class="badge">5-dot Seal</span>
+                <span id="target-tier" class="badge muted">Standard</span>
+                <span id="target-bounty" class="badge gold">Bounty: +165 pts</span>
+              </div>
+            </div>
+
+            <!-- Secret Seal Intel Card -->
+            <div class="intel-card">
+              <div class="pad-header">
+                <span class="pad-label">Sealed Lock</span>
+                <span id="target-raids-badge" class="badge muted">0 failed raids</span>
+              </div>
+              <p class="intel-copy">
+                This tower's 9-dot passcode is <strong>completely hidden</strong> and never flashes. Enter the exact stroke order below to <strong>CAP</strong> it anytime.
+              </p>
+            </div>
+
+            <!-- Cap Attempt Pad -->
+            <div class="pad-card cap-pad-card">
+              <div class="pad-header">
+                <span class="pad-label">Trace Exact Order (6+ dots)</span>
+                <span id="cap-lockout-badge" class="badge accent">Ready</span>
+              </div>
+              <canvas id="cap-pad" class="pattern-pad" width="250" height="250"></canvas>
+              <div id="cap-feedback" class="form-msg hidden"></div>
+              <p class="small-note center">Release after 6+ dots to fire. Miss = <strong>6s security lockout</strong>.</p>
+            </div>
+          </div>
+
+          <!-- Capped Monument -->
+          <div id="inspect-capped" class="stack hidden">
+            <div class="monument-card">
+              <div id="mon-crown-badge" class="monument-crown">CAPPED TOWER</div>
+              <h3 id="mon-owner" class="target-name">SORA</h3>
+              <div class="mon-height"><span id="mon-floors">28</span><span class="unit">F</span></div>
+              <div class="mon-meta">
+                Capped by <strong id="mon-capper">NOVA</strong>
+              </div>
+            </div>
+
+            <!-- Pay Credits to Uncap (shown ONLY for your own capped towers!) -->
+            <div id="uncap-card" class="pad-card uncap-card hidden">
+              <div class="pad-header">
+                <span class="pad-label">Pay Credits to Uncap</span>
+                <span id="uncap-cost-badge" class="badge gold">200 CR</span>
+              </div>
+              <p id="uncap-note" class="small-note">Shatter this cap and resume climbing with a fresh <strong>6–9 dot seal</strong>.</p>
+              <canvas id="uncap-pad" class="pattern-pad compact" width="220" height="220"></canvas>
+              <div class="pad-actions">
+                <button id="btn-uncap-clear" class="btn secondary">Clear</button>
+                <button id="btn-uncap-submit" class="btn gold-btn" disabled>Pay 200 CR &amp; Uncap</button>
+              </div>
+              <button id="btn-uncap-buy-credits" class="mini-link-btn" type="button">Need more Credits? Purchase Credits &rarr;</button>
+              <div id="uncap-error" class="form-msg error hidden"></div>
+            </div>
+
+            <div class="pad-card">
+              <div class="pad-header">
+                <span class="pad-label">Cracked 9-Dot Pattern</span>
+                <span id="mon-dots" class="badge gold">6 dots</span>
+              </div>
+              <div class="seal-preview-wrap">
+                <canvas id="monument-seal-canvas" width="200" height="200"></canvas>
+              </div>
+              <p class="small-note center">Numbers show the exact start-to-end order that froze this tower.</p>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Join / Profile Modal -->
+  <div id="join-modal" class="modal-backdrop">
+    <div class="modal-card">
+      <div class="modal-badge">ONLINE MULTIPLAYER SKYLINE</div>
+      <h1>SKYCAP</h1>
+      <p class="modal-lead">Build the tallest skyscraper on a live shared skyline — and cap any tower at any time if you know the exact way its <strong>9-dot passcode</strong> was written.</p>
+
+      <div class="rules-strip">
+        <div class="rule-item">
+          <span class="rule-num">1</span>
+          <div><strong>6–9 Dot Passcode</strong><br />Set a secret lock to raise your tower on the live skyline.</div>
+        </div>
+        <div class="rule-item">
+          <span class="rule-num">2</span>
+          <div><strong>Zero Flashes</strong><br />Seals stay hidden—only someone who knows the exact stroke order can cap you.</div>
+        </div>
+        <div class="rule-item">
+          <span class="rule-num">3</span>
+          <div><strong>Credits &amp; Uncap</strong><br />Earn Credits building &amp; capping, and pay Credits to shatter a cap on your tower.</div>
+        </div>
+      </div>
+
+      <form id="join-form" class="join-form">
+        <label class="field-label" for="input-name">Your Callsign</label>
+        <input id="input-name" type="text" maxlength="16" placeholder="e.g. SKYRUNNER" autocomplete="off" required />
+
+        <label class="field-label">Tower Signature Glow</label>
+        <div id="color-picker" class="color-picker"></div>
+
+        <button type="submit" class="btn primary big">Enter the Skyline</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Tower Tops Shop Modal -->
+  <div id="shop-modal" class="modal-backdrop hidden">
+    <div class="modal-card shop-modal-card">
+      <div class="lb-head">
+        <div>
+          <h2>Tower Tops Shop</h2>
+          <p class="small-note">Upgrade your skyscraper's crown with 10 animated architectural tops.</p>
+        </div>
+        <div class="shop-head-right">
+          <button id="btn-shop-buy-credits" class="stat-chip credits-chip credits-btn" title="Purchase more Credits">
+            <span class="credit-icon">&#9670;</span>
+            <strong id="shop-credits">150</strong> CR
+            <span class="plus-pill">+</span>
+          </button>
+          <button id="btn-shop-reset" class="mini-btn" title="Switch back to free Default Spire">Default</button>
+          <button id="btn-shop-close" class="mini-btn">Close</button>
+        </div>
+      </div>
+      <div id="shop-error" class="form-msg error hidden"></div>
+      <div id="shop-grid" class="shop-grid"></div>
+    </div>
+  </div>
+
+  <!-- Purchase Credits Store Modal (Google Play Billing Ready) -->
+  <div id="credits-modal" class="modal-backdrop hidden">
+    <div class="modal-card credits-modal-card">
+      <div class="lb-head">
+        <div>
+          <h2>Purchase Credits</h2>
+          <p class="small-note">Spend Credits to <strong>uncap towers</strong> &amp; unlock <strong>fancy tower tops</strong>.</p>
+        </div>
+        <button id="btn-credits-close" class="mini-btn">Close</button>
+      </div>
+
+      <div class="credits-balance-bar">
+        <div>
+          <span class="eyebrow">CURRENT BALANCE</span>
+          <div class="balance-big"><span class="credit-icon">&#9670;</span> <span id="credits-modal-balance">150</span> CR</div>
+        </div>
+        <span id="billing-provider-badge" class="badge accent">Play Sandbox Test Mode</span>
+      </div>
+
+      <div id="credits-msg" class="form-msg hidden"></div>
+      <div id="credits-pack-grid" class="credits-pack-grid"></div>
+
+      <p class="small-note center credits-footnote">
+        Uses <strong>Google Play Billing</strong> automatically when packaged for Android Play Store; runs in instant Test Mode in desktop browser.
+      </p>
+    </div>
+  </div>
+
+  <!-- Leaderboard Modal -->
+  <div id="lb-modal" class="modal-backdrop hidden">
+    <div class="modal-card lb-modal-card">
+      <div class="lb-head">
+        <h2>Skyline Leaderboard</h2>
+        <button id="btn-lb-close" class="mini-btn">Close</button>
+      </div>
+      <div class="lb-tabs">
+        <button id="lb-tab-towers" class="tab-btn active">Tallest Towers</button>
+        <button id="lb-tab-cappers" class="tab-btn">Top Cappers</button>
+      </div>
+      <div id="lb-list-towers" class="lb-list"></div>
+      <div id="lb-list-cappers" class="lb-list hidden"></div>
+    </div>
+  </div>
+
+  <script src="/billing.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

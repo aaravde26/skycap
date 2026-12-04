@@ -1,0 +1,14 @@
+{
+  "name": "skycap",
+  "version": "1.0.0",
+  "description": "Online multiplayer tower-building game where rivals can permanently cap any tower by memorizing and reproducing its live-drawn 9-dot pattern.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node tests/engine.test.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "license": "MIT"
+}

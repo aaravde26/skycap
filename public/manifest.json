@@ -1,0 +1,10 @@
+{
+  "name": "SKYCAP — Live 9-Dot Tower Skyline",
+  "short_name": "SKYCAP",
+  "description": "Online multiplayer skyscraper game with secret 9-dot passcode capping and customizable tower tops.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#070b18",
+  "theme_color": "#070b18"
+}

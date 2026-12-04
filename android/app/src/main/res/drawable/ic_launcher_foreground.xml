@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Left Tower -->
+    <path
+        android:fillColor="#38BDF8"
+        android:fillAlpha="0.65"
+        android:pathData="M26,48h14v34h-14z" />
+    <!-- Right Tower -->
+    <path
+        android:fillColor="#A78BFA"
+        android:fillAlpha="0.7"
+        android:pathData="M68,54h14v28h-14z" />
+    <!-- Center Tall Skyscraper -->
+    <path
+        android:fillColor="#1E293B"
+        android:pathData="M43,34h22v48h-22z" />
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M43,34h3v48h-3z" />
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M62,34h3v48h-3z" />
+    <!-- Glowing Windows -->
+    <path
+        android:fillColor="#E2E8F0"
+        android:pathData="M49,42h4v4h-4z M55,42h4v4h-4z M49,50h4v4h-4z M55,50h4v4h-4z M49,58h4v4h-4z M55,58h4v4h-4z M49,66h4v4h-4z M55,66h4v4h-4z" />
+    <!-- Golden Capstone Crown -->
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M39,34 L37,22 L47,29 L54,18 L61,29 L71,22 L69,34 Z" />
+    <path
+        android:fillColor="#FEF08A"
+        android:pathData="M54,14 m-2.5,0 a2.5,2.5 0 1,0 5,0 a2.5,2.5 0 1,0 -5,0" />
+</vector>

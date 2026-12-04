@@ -1,0 +1,13 @@
+node_modules/
+data/
+.DS_Store
+*.log
+
+# Android build & signing secrets (never commit keystores!)
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/keystore.properties
+*.jks
+*.keystore
