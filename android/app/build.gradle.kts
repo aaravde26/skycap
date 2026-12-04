@@ -22,7 +22,7 @@ android {
   compileSdk = 37
 
   defaultConfig {
-    applicationId = "com.skycap.game"
+    applicationId = "com.aaravde26.skycap"
     minSdk = 26
     targetSdk = 37
     versionCode = 1

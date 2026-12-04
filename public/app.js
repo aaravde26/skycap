@@ -533,7 +533,6 @@
     playerColor: localStorage.getItem('skycap_color') || PALETTE[0],
     serverOffsetMs: 0,
 
-    botsEnabled: true,
     onlineCount: 0,
     towers: [],
     towerMap: new Map(),
@@ -590,8 +589,6 @@
     btnBuyCredits: document.getElementById('btn-buy-credits'),
     creditsCount: document.getElementById('credits-count'),
     onlineCount: document.getElementById('online-count'),
-    botsStatus: document.getElementById('bots-status'),
-    btnBots: document.getElementById('btn-bots'),
     btnSound: document.getElementById('btn-sound'),
     btnProfile: document.getElementById('btn-profile'),
     profileDot: document.getElementById('profile-dot'),
@@ -1061,7 +1058,6 @@
 
   function applySnapshot(data) {
     if (!data) return;
-    state.botsEnabled = Boolean(data.botsEnabled);
     state.onlineCount = data.onlineCount || 0;
     state.towers = data.towers || [];
     state.towerMap = new Map(state.towers.map((t) => [t.id, t]));
@@ -1076,7 +1072,6 @@
     if (data.me) state.me = data.me;
 
     dom.onlineCount.textContent = String(state.onlineCount);
-    dom.botsStatus.textContent = state.botsEnabled ? 'ON' : 'OFF';
     dom.creditsCount.textContent = String(state.me ? (state.me.credits || 0) : 0);
 
     renderFeed();
@@ -2042,8 +2037,19 @@
       ctx.fillText(`${f}F`, 10, gy - 4);
     }
 
-    // 5. Draw Towers
+    // 5. Draw Towers (or empty-skyline welcome message)
     state.towerHitBoxes = [];
+    if (state.towers.length === 0) {
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.font = '800 16px Inter, sans-serif';
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.85)';
+      ctx.fillText('THE SKYLINE IS WIDE OPEN', centerX, Math.min(groundY - 90, h * 0.45));
+      ctx.font = '600 12.5px Inter, sans-serif';
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.85)';
+      ctx.fillText('Draw a secret 6–9 dot seal on the right to raise the first skyscraper!', centerX, Math.min(groundY - 64, h * 0.45 + 26));
+      ctx.restore();
+    }
 
     for (const tower of state.towers) {
       const worldX = tower.plotIndex * PLOT_SPACING;
@@ -2487,10 +2493,6 @@
       towerId: state.selectedTowerId,
       pattern: uncapPad.pattern,
     });
-  });
-
-  dom.btnBots.addEventListener('click', () => {
-    sendWS({ type: 'toggle_bots', enabled: !state.botsEnabled });
   });
 
   dom.btnSound.addEventListener('click', () => {

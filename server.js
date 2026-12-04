@@ -28,7 +28,6 @@ function createAppServer(options = {}) {
 
   const engine = new GameEngine({
     dataFile,
-    botsEnabled: options.botsEnabled !== undefined ? options.botsEnabled : true,
   });
 
   const httpServer = http.createServer((req, res) => {
@@ -297,12 +296,6 @@ function createAppServer(options = {}) {
             action: 'purchase_credits',
             ...res,
           });
-          break;
-        }
-
-        case 'toggle_bots': {
-          const enabled = engine.setBotsEnabled(Boolean(msg.enabled));
-          client.send({ type: 'action_result', action: 'toggle_bots', ok: true, botsEnabled: enabled });
           break;
         }
 

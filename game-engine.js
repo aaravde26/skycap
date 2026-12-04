@@ -33,15 +33,6 @@ const PALETTE = [
   '#f97316', // sunset orange
 ];
 
-const BOT_PROFILES = [
-  { id: 'bot_nova', name: 'NOVA', color: '#38bdf8', style: 'cyber' },
-  { id: 'bot_kairo', name: 'KAIRO', color: '#fbbf24', style: 'deco' },
-  { id: 'bot_vex', name: 'VEX', color: '#f472b6', style: 'spire' },
-  { id: 'bot_sora', name: 'SORA', color: '#34d399', style: 'glass' },
-  { id: 'bot_mason', name: 'MASON', color: '#f97316', style: 'brutalist' },
-  { id: 'bot_lyra', name: 'LYRA', color: '#a78bfa', style: 'cyber' },
-];
-
 const MIN_PATTERN_LENGTH = 6;
 const MAX_PATTERN_LENGTH = 9;
 const BASE_FLOOR_GROWTH_SEC = 3.6;
@@ -337,7 +328,6 @@ class GameEngine extends EventEmitter {
   constructor(options = {}) {
     super();
     this.dataFile = options.dataFile || null;
-    this.botsEnabled = options.botsEnabled !== undefined ? Boolean(options.botsEnabled) : true;
     this.players = new Map();
     this.towers = new Map();
     this.feed = [];
@@ -351,10 +341,11 @@ class GameEngine extends EventEmitter {
     this._tickInterval = null;
     this._saveTimeout = null;
     this._lastTick = Date.now();
-    this._lastBotThink = 0;
 
     this._loadState();
-    this._ensureBotsInitialized();
+    if (this.feed.length === 0) {
+      this._pushFeed('system', 'SKYLINE LIVE: Build the tallest tower! Seals NEVER flash — only someone who knows your exact 9-dot pattern can CAP you.');
+    }
   }
 
   start() {
@@ -383,6 +374,7 @@ class GameEngine extends EventEmitter {
       const raw = JSON.parse(fs.readFileSync(this.dataFile, 'utf8'));
       if (Array.isArray(raw.players)) {
         for (const p of raw.players) {
+          if (p.isBot) continue;
           this.players.set(p.id, {
             credits: STARTING_CREDITS,
             uncapsCount: 0,
@@ -394,10 +386,9 @@ class GameEngine extends EventEmitter {
         }
       }
       if (Array.isArray(raw.towers)) {
-        const now = Date.now();
         for (const t of raw.towers) {
+          if (t.isBot) continue;
           if (t.status === 'active') {
-            // Upgrade any legacy <6-dot active towers to the new hardcore 6-9 dot rules
             if (!Array.isArray(t.pattern) || t.pattern.length < MIN_PATTERN_LENGTH) {
               const upgraded = generateRandomPattern(6, 8);
               const comp = evaluatePatternComplexity(upgraded);
@@ -407,17 +398,12 @@ class GameEngine extends EventEmitter {
               t.buildMultiplier = comp.buildMultiplier;
               t.flashStepMs = comp.flashStepMs;
             }
-            t.nextFlashAt = now + 4000 + Math.floor(Math.random() * 10000);
-            t.fragmentCursor = t.fragmentCursor || 0;
           }
           this.towers.set(t.id, t);
         }
       }
       if (Array.isArray(raw.feed)) {
         this.feed = raw.feed.slice(0, MAX_FEED_ITEMS);
-      }
-      if (typeof raw.botsEnabled === 'boolean') {
-        this.botsEnabled = raw.botsEnabled;
       }
       if (Array.isArray(raw.processedReceipts)) {
         for (const token of raw.processedReceipts) {
@@ -444,7 +430,6 @@ class GameEngine extends EventEmitter {
       const dir = path.dirname(this.dataFile);
       fs.mkdirSync(dir, { recursive: true });
       const payload = {
-        botsEnabled: this.botsEnabled,
         players: Array.from(this.players.values()),
         towers: Array.from(this.towers.values()),
         feed: this.feed,
@@ -453,56 +438,6 @@ class GameEngine extends EventEmitter {
       fs.writeFileSync(this.dataFile, JSON.stringify(payload, null, 2), 'utf8');
     } catch {
       // Non-fatal persistence error
-    }
-  }
-
-  _ensureBotsInitialized() {
-    const now = Date.now();
-    for (const bp of BOT_PROFILES) {
-      if (!this.players.has(bp.id)) {
-        this.players.set(bp.id, {
-          id: bp.id,
-          name: bp.name,
-          color: bp.color,
-          style: bp.style,
-          capsCount: 0,
-          capScore: 0,
-          credits: STARTING_CREDITS,
-          uncapsCount: 0,
-          ownedTops: ['default'],
-          equippedTop: 'default',
-          tallestTower: 0,
-          towersBuilt: 0,
-          isBot: true,
-          online: this.botsEnabled,
-          lastSeen: now,
-        });
-      }
-    }
-
-    if (this.botsEnabled && this.towers.size === 0) {
-      const starters = BOT_PROFILES.slice(0, 5);
-      starters.forEach((bp, idx) => {
-        const pattern = generateRandomPattern(6, idx < 2 ? 7 : 8);
-        const res = this.createTower(bp.id, pattern, {
-          initialFloors: 5 + idx * 4,
-          silent: true,
-        });
-        if (res.ok && idx === 4) {
-          const tower = this.towers.get(res.tower.id);
-          tower.status = 'capped';
-          tower.cappedById = BOT_PROFILES[0].id;
-          tower.cappedByName = BOT_PROFILES[0].name;
-          tower.cappedAt = now - 60000;
-          tower.finalFloors = tower.floors;
-          const capper = this.players.get(BOT_PROFILES[0].id);
-          const bounty = 50 + tower.floors * 15 + (tower.patternLength - 5) * 20;
-          capper.capsCount += 1;
-          capper.capScore += bounty;
-          capper.credits = (capper.credits || 0) + bounty;
-        }
-      });
-      this._pushFeed('system', 'SKYLINE LIVE: Build the tallest tower! Seals NEVER flash — only someone who knows your exact 9-dot pattern can CAP you.');
     }
   }
 
@@ -1080,18 +1015,6 @@ class GameEngine extends EventEmitter {
     };
   }
 
-  setBotsEnabled(enabled) {
-    this.botsEnabled = Boolean(enabled);
-    for (const bp of BOT_PROFILES) {
-      const p = this.players.get(bp.id);
-      if (p) p.online = this.botsEnabled;
-    }
-    this._pushFeed('system', this.botsEnabled ? 'Skyline bots activated.' : 'Skyline bots paused (human-only mode).');
-    this._scheduleSave();
-    this.emit('state_dirty');
-    return this.botsEnabled;
-  }
-
   tick(now = Date.now()) {
     const dtSec = Math.min(2, Math.max(0, (now - this._lastTick) / 1000));
     this._lastTick = now;
@@ -1100,7 +1023,6 @@ class GameEngine extends EventEmitter {
 
     for (const tower of this.towers.values()) {
       if (tower.status !== 'active') continue;
-      if (tower.isBot && !this.botsEnabled) continue;
 
       const growthPerSec = (1 / BASE_FLOOR_GROWTH_SEC) * (tower.buildMultiplier || 1);
       tower.buildProgress += dtSec * growthPerSec;
@@ -1119,12 +1041,6 @@ class GameEngine extends EventEmitter {
       }
     }
 
-    if (this.botsEnabled && now - this._lastBotThink >= 2400) {
-      this._lastBotThink = now;
-      this._runBotStep(now);
-      changed = true;
-    }
-
     if (this.capCooldowns.size > 150) {
       for (const [k, cd] of this.capCooldowns.entries()) {
         if (now >= cd.expiresAt + 60000) this.capCooldowns.delete(k);
@@ -1133,74 +1049,6 @@ class GameEngine extends EventEmitter {
 
     if (changed) {
       this.emit('tick_update');
-    }
-  }
-
-  _runBotStep() {
-    const activeBotTowers = Array.from(this.towers.values()).filter(
-      (t) => t.status === 'active' && t.isBot
-    );
-
-    if (activeBotTowers.length < 4) {
-      const idleBots = BOT_PROFILES.filter((bp) => !this.getActiveTowerForPlayer(bp.id));
-      if (idleBots.length > 0) {
-        const bot = idleBots[Math.floor(Math.random() * idleBots.length)];
-        const botPlayer = this.players.get(bot.id);
-        // Check if this bot has a tall capped monument it can afford to uncap!
-        const myCapped = Array.from(this.towers.values())
-          .filter((t) => t.ownerId === bot.id && t.status === 'capped' && t.floors >= 12)
-          .sort((a, b) => b.floors - a.floors);
-        const maxLen = Math.random() < 0.35 ? 6 : Math.random() < 0.7 ? 7 : 9;
-        const pattern = generateRandomPattern(6, maxLen);
-
-        if (
-          myCapped[0] &&
-          botPlayer &&
-          (botPlayer.credits || 0) >= computeUncapCost(myCapped[0].floors, myCapped[0].uncapCount || 0) &&
-          Math.random() < 0.55
-        ) {
-          this.uncapTower(bot.id, myCapped[0].id, pattern);
-        } else {
-          this.createTower(bot.id, pattern);
-        }
-      }
-    }
-
-    if (activeBotTowers.length > 0 && Math.random() < 0.5) {
-      const t = activeBotTowers[Math.floor(Math.random() * activeBotTowers.length)];
-      this.boostTower(t.ownerId);
-    }
-
-    // Bots occasionally buy a fancy tower top when they have spare credits!
-    if (activeBotTowers.length > 0 && Math.random() < 0.12) {
-      const t = activeBotTowers[Math.floor(Math.random() * activeBotTowers.length)];
-      const bp = this.players.get(t.ownerId);
-      if (bp) {
-        const owned = Array.isArray(bp.ownedTops) ? bp.ownedTops : ['default'];
-        const affordable = TOWER_TOPS.filter((top) => !owned.includes(top.id) && (bp.credits || 0) >= top.price + 60);
-        if (affordable.length > 0) {
-          const pick = affordable[Math.floor(Math.random() * affordable.length)];
-          this.buyTop(bp.id, pick.id);
-        }
-      }
-    }
-
-    if (Math.random() < 0.2) {
-      const activeAll = Array.from(this.towers.values()).filter((t) => t.status === 'active');
-      if (activeAll.length >= 2) {
-        const bot = BOT_PROFILES[Math.floor(Math.random() * BOT_PROFILES.length)];
-        const targets = activeAll.filter((t) => t.ownerId !== bot.id && t.floors >= 10);
-        if (targets.length > 0) {
-          targets.sort((a, b) => b.floors - a.floors);
-          const target = targets[Math.random() < 0.65 ? 0 : Math.floor(Math.random() * targets.length)];
-          // Rare lucky crack against tall towers (bots never magically know seals right away)
-          const baseChance = target.patternLength <= 6 ? 0.04 : target.patternLength === 7 ? 0.02 : 0.01;
-          const crackChance = target.floors >= 18 ? (target.isBot ? baseChance * 1.5 : baseChance * 0.45) : 0;
-          const guess =
-            Math.random() < crackChance ? [...target.pattern] : generateRandomPattern(6, target.patternLength);
-          this.attemptCap(bot.id, target.id, guess);
-        }
-      }
     }
   }
 
@@ -1276,12 +1124,10 @@ class GameEngine extends EventEmitter {
       }));
 
     const onlineHumans = this.onlinePlayerIds.size;
-    const onlineBots = this.botsEnabled ? BOT_PROFILES.length : 0;
 
     return {
       serverTime: Date.now(),
-      botsEnabled: this.botsEnabled,
-      onlineCount: onlineHumans + onlineBots,
+      onlineCount: onlineHumans,
       onlineHumans,
       towers,
       towerTops: TOWER_TOPS,
