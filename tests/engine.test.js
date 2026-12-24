@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('assert');
+const http = require('http');
 const {
   GameEngine,
   normalizePattern,
@@ -248,7 +249,62 @@ async function runTests() {
     await app.close();
   }
 
-  console.log('ALL ZERO-FLASH TESTS PASSED!');
+  console.log('4. Testing Upstash Redis cloud persistence across simulated redeploy...');
+  const mockStore = new Map();
+  const mockRedis = http.createServer((req, res) => {
+    if (req.headers.authorization !== 'Bearer test-secret-token') {
+      res.writeHead(401);
+      res.end('Unauthorized');
+      return;
+    }
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', () => {
+      const [cmd, key, val] = JSON.parse(body);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      if (cmd === 'SET') {
+        mockStore.set(key, val);
+        res.end(JSON.stringify({ result: 'OK' }));
+      } else if (cmd === 'GET') {
+        res.end(JSON.stringify({ result: mockStore.has(key) ? mockStore.get(key) : null }));
+      } else {
+        res.end(JSON.stringify({ error: 'Unknown cmd' }));
+      }
+    });
+  });
+
+  await new Promise((r) => mockRedis.listen(0, '127.0.0.1', r));
+  const redisPort = mockRedis.address().port;
+  const redisUrl = `http://127.0.0.1:${redisPort}`;
+
+  try {
+    // Instance 1 creates player, tower, purchases Credits & Tower Top, then shuts down (redeploy)
+    const e1 = new GameEngine({ dataFile: null, redisUrl, redisToken: 'test-secret-token' });
+    await e1.init();
+    assert.strictEqual(e1.getStorageMode(), 'upstash-redis');
+    const p1 = e1.registerPlayer('persist_user', 'SkyKing', '#fbbf24');
+    const t1 = e1.createTower(p1.id, [0, 5, 6, 1, 8, 3]);
+    assert.strictEqual(t1.ok, true);
+    e1.fulfillCreditPurchase(p1.id, { sku: 'skycap_credits_750', provider: 'google_play', purchaseToken: 'tok_persist_1' });
+    e1.buyTop(p1.id, 'crown');
+    await e1.stop();
+
+    // Instance 2 boots fresh with ZERO local disk -> restores EVERYTHING from cloud Redis!
+    const e2 = new GameEngine({ dataFile: null, redisUrl, redisToken: 'test-secret-token' });
+    await e2.init();
+    const restoredPlayer = e2.players.get('persist_user');
+    assert.ok(restoredPlayer, 'Player should survive redeploy');
+    assert.strictEqual(restoredPlayer.name, 'SkyKing');
+    assert.strictEqual(restoredPlayer.equippedTop, 'crown');
+    assert.ok(restoredPlayer.credits > 400);
+    assert.strictEqual(e2.towers.size, 1);
+    assert.strictEqual(e2.processedReceipts.has('tok_persist_1'), true);
+    await e2.stop();
+  } finally {
+    await new Promise((r) => mockRedis.close(r));
+  }
+
+  console.log('ALL ZERO-FLASH & CLOUD PERSISTENCE TESTS PASSED!');
 }
 
 runTests().catch((err) => {

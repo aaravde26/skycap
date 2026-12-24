@@ -40,6 +40,7 @@ function createAppServer(options = {}) {
           ok: true,
           online: engine.onlinePlayerIds.size,
           towers: engine.towers.size,
+          storage: engine.getStorageMode(),
           uptime: process.uptime(),
         })
       );
@@ -330,7 +331,8 @@ function createAppServer(options = {}) {
     });
   });
 
-  function start() {
+  async function start() {
+    await engine.init();
     engine.start();
     return new Promise((resolve) => {
       httpServer.listen(port, host, () => {
@@ -340,9 +342,9 @@ function createAppServer(options = {}) {
     });
   }
 
-  function close() {
+  async function close() {
     if (snapshotTimer) clearTimeout(snapshotTimer);
-    engine.stop();
+    await engine.stop();
     wss.close();
     return new Promise((resolve) => {
       httpServer.close(() => resolve());
@@ -355,7 +357,7 @@ function createAppServer(options = {}) {
 if (require.main === module) {
   const app = createAppServer();
   app.start().then(({ port }) => {
-    console.log(`SKYCAP server listening on http://localhost:${port}`);
+    console.log(`SKYCAP server listening on http://localhost:${port} (storage: ${app.engine.getStorageMode()})`);
   });
 
   const shutdown = () => {

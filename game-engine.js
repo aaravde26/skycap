@@ -337,6 +337,17 @@ class GameEngine extends EventEmitter {
   constructor(options = {}) {
     super();
     this.dataFile = options.dataFile || null;
+    this.redisUrl =
+      options.redisUrl !== undefined
+        ? options.redisUrl
+        : (process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/+$/, '');
+    this.redisToken =
+      options.redisToken !== undefined
+        ? options.redisToken
+        : (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
+    this.redisKey = options.redisKey || process.env.SKYCAP_REDIS_KEY || 'skycap:world:v1';
+    this.useRedis = Boolean(this.redisUrl && this.redisToken);
+
     this.players = new Map();
     this.towers = new Map();
     this.feed = [];
@@ -349,9 +360,30 @@ class GameEngine extends EventEmitter {
     this.onlinePlayerIds = new Set();
     this._tickInterval = null;
     this._saveTimeout = null;
+    this._cloudSavePromise = null;
+    this._saveAgain = false;
     this._lastTick = Date.now();
 
-    this._loadState();
+    if (!this.useRedis) {
+      this._loadStateFromFile();
+      this._ensureWelcomeFeed();
+    }
+  }
+
+  getStorageMode() {
+    if (this.useRedis) return 'upstash-redis';
+    if (this.dataFile) return 'local-file';
+    return 'memory';
+  }
+
+  async init() {
+    if (this.useRedis) {
+      await this._loadStateFromRedis();
+    }
+    this._ensureWelcomeFeed();
+  }
+
+  _ensureWelcomeFeed() {
     if (this.feed.length === 0) {
       this._pushFeed('system', 'SKYLINE LIVE: Build the tallest tower! Seals NEVER flash — only someone who knows your exact 9-dot pattern can CAP you.');
     }
@@ -364,7 +396,7 @@ class GameEngine extends EventEmitter {
     if (this._tickInterval.unref) this._tickInterval.unref();
   }
 
-  stop() {
+  async stop() {
     if (this._tickInterval) {
       clearInterval(this._tickInterval);
       this._tickInterval = null;
@@ -373,78 +405,154 @@ class GameEngine extends EventEmitter {
       clearTimeout(this._saveTimeout);
       this._saveTimeout = null;
     }
-    this._saveStateSync();
+    this._saveStateFileSync();
+    if (this.useRedis) {
+      await this._saveStateToRedis();
+    }
   }
 
-  _loadState() {
+  _serializeState() {
+    return {
+      players: Array.from(this.players.values()),
+      towers: Array.from(this.towers.values()),
+      feed: this.feed,
+      processedReceipts: Array.from(this.processedReceipts).slice(-500),
+    };
+  }
+
+  _hydrateState(raw) {
+    if (!raw || typeof raw !== 'object') return;
+    if (Array.isArray(raw.players)) {
+      for (const p of raw.players) {
+        if (p.isBot) continue;
+        this.players.set(p.id, {
+          credits: STARTING_CREDITS,
+          uncapsCount: 0,
+          ownedTops: ['default'],
+          equippedTop: 'default',
+          ...p,
+          online: false,
+        });
+      }
+    }
+    if (Array.isArray(raw.towers)) {
+      for (const t of raw.towers) {
+        if (t.isBot) continue;
+        if (t.status === 'active') {
+          if (!Array.isArray(t.pattern) || t.pattern.length < MIN_PATTERN_LENGTH) {
+            const upgraded = generateRandomPattern(6, 8);
+            const comp = evaluatePatternComplexity(upgraded);
+            t.pattern = upgraded;
+            t.patternLength = upgraded.length;
+            t.complexityTier = comp.tier;
+            t.buildMultiplier = comp.buildMultiplier;
+            t.flashStepMs = comp.flashStepMs;
+          }
+        }
+        this.towers.set(t.id, t);
+      }
+    }
+    if (Array.isArray(raw.feed)) {
+      this.feed = raw.feed.slice(0, MAX_FEED_ITEMS);
+    }
+    if (Array.isArray(raw.processedReceipts)) {
+      for (const token of raw.processedReceipts) {
+        this.processedReceipts.add(token);
+      }
+    }
+  }
+
+  _loadStateFromFile() {
     if (!this.dataFile) return;
     try {
       if (!fs.existsSync(this.dataFile)) return;
       const raw = JSON.parse(fs.readFileSync(this.dataFile, 'utf8'));
-      if (Array.isArray(raw.players)) {
-        for (const p of raw.players) {
-          if (p.isBot) continue;
-          this.players.set(p.id, {
-            credits: STARTING_CREDITS,
-            uncapsCount: 0,
-            ownedTops: ['default'],
-            equippedTop: 'default',
-            ...p,
-            online: false,
-          });
-        }
-      }
-      if (Array.isArray(raw.towers)) {
-        for (const t of raw.towers) {
-          if (t.isBot) continue;
-          if (t.status === 'active') {
-            if (!Array.isArray(t.pattern) || t.pattern.length < MIN_PATTERN_LENGTH) {
-              const upgraded = generateRandomPattern(6, 8);
-              const comp = evaluatePatternComplexity(upgraded);
-              t.pattern = upgraded;
-              t.patternLength = upgraded.length;
-              t.complexityTier = comp.tier;
-              t.buildMultiplier = comp.buildMultiplier;
-              t.flashStepMs = comp.flashStepMs;
-            }
-          }
-          this.towers.set(t.id, t);
-        }
-      }
-      if (Array.isArray(raw.feed)) {
-        this.feed = raw.feed.slice(0, MAX_FEED_ITEMS);
-      }
-      if (Array.isArray(raw.processedReceipts)) {
-        for (const token of raw.processedReceipts) {
-          this.processedReceipts.add(token);
-        }
-      }
+      this._hydrateState(raw);
     } catch {
       // Ignore corrupt save file and start fresh
     }
   }
 
-  _scheduleSave() {
-    if (!this.dataFile || this._saveTimeout) return;
+  async _loadStateFromRedis() {
+    if (!this.useRedis) return;
+    try {
+      const res = await fetch(this.redisUrl, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${this.redisToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(['GET', this.redisKey]),
+      });
+      if (!res.ok) return;
+      const body = await res.json();
+      if (body && typeof body.result === 'string' && body.result.length > 0) {
+        const raw = JSON.parse(body.result);
+        this._hydrateState(raw);
+      }
+    } catch (err) {
+      console.error('Upstash Redis load failed (falling back to empty/local state):', err.message || err);
+    }
+  }
+
+  _saveStateToRedis() {
+    if (!this.useRedis) return Promise.resolve();
+    if (this._cloudSavePromise) {
+      this._saveAgain = true;
+      return this._cloudSavePromise;
+    }
+    this._cloudSavePromise = (async () => {
+      do {
+        this._saveAgain = false;
+        try {
+          const serialized = JSON.stringify(this._serializeState());
+          const res = await fetch(this.redisUrl, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${this.redisToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(['SET', this.redisKey, serialized]),
+          });
+          if (!res.ok) {
+            console.error('Upstash Redis save returned HTTP', res.status);
+          }
+        } catch (err) {
+          console.error('Upstash Redis save failed:', err.message || err);
+        }
+      } while (this._saveAgain);
+    })().finally(() => {
+      this._cloudSavePromise = null;
+    });
+    return this._cloudSavePromise;
+  }
+
+  _scheduleSave(immediate = false) {
+    if (!this.dataFile && !this.useRedis) return;
+    if (immediate) {
+      if (this._saveTimeout) {
+        clearTimeout(this._saveTimeout);
+        this._saveTimeout = null;
+      }
+      this._saveStateFileSync();
+      if (this.useRedis) this._saveStateToRedis();
+      return;
+    }
+    if (this._saveTimeout) return;
     this._saveTimeout = setTimeout(() => {
       this._saveTimeout = null;
-      this._saveStateSync();
-    }, 2000);
+      this._saveStateFileSync();
+      if (this.useRedis) this._saveStateToRedis();
+    }, 1800);
     if (this._saveTimeout.unref) this._saveTimeout.unref();
   }
 
-  _saveStateSync() {
+  _saveStateFileSync() {
     if (!this.dataFile) return;
     try {
       const dir = path.dirname(this.dataFile);
       fs.mkdirSync(dir, { recursive: true });
-      const payload = {
-        players: Array.from(this.players.values()),
-        towers: Array.from(this.towers.values()),
-        feed: this.feed,
-        processedReceipts: Array.from(this.processedReceipts).slice(-500),
-      };
-      fs.writeFileSync(this.dataFile, JSON.stringify(payload, null, 2), 'utf8');
+      fs.writeFileSync(this.dataFile, JSON.stringify(this._serializeState(), null, 2), 'utf8');
     } catch {
       // Non-fatal persistence error
     }
@@ -1015,7 +1123,7 @@ class GameEngine extends EventEmitter {
       receiptId: token,
     });
 
-    this._scheduleSave();
+    this._scheduleSave(true);
     this.emit('state_dirty');
     return {
       ok: true,
@@ -1062,6 +1170,7 @@ class GameEngine extends EventEmitter {
     }
 
     if (changed) {
+      this._scheduleSave();
       this.emit('tick_update');
     }
   }
