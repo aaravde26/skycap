@@ -111,8 +111,14 @@ async function runTests() {
   assert.strictEqual(alice.credits, 140);
   assert.strictEqual(created.tower.topId, 'prism');
 
-  // Test Play-Store-ready Credit Pack purchase & duplicate receipt protection
+  // Test Play-Store-ready Credit Packs: strictly increasing CR-per-dollar value!
   assert.strictEqual(CREDIT_PACKS.length, 4);
+  for (let i = 1; i < CREDIT_PACKS.length; i++) {
+    const prevRate = CREDIT_PACKS[i - 1].credits / CREDIT_PACKS[i - 1].priceValue;
+    const curRate = CREDIT_PACKS[i].credits / CREDIT_PACKS[i].priceValue;
+    assert.ok(curRate > prevRate, `Pack ${CREDIT_PACKS[i].name} must have better CR/$ than ${CREDIT_PACKS[i - 1].name}`);
+  }
+
   const receiptToken = 'play_test_token_12345678';
   const buyCr = engine.fulfillCreditPurchase(alice.id, {
     sku: 'skycap_credits_750',
@@ -120,8 +126,20 @@ async function runTests() {
     purchaseToken: receiptToken,
   });
   assert.strictEqual(buyCr.ok, true);
-  assert.strictEqual(buyCr.creditsAdded, 750);
-  assert.strictEqual(alice.credits, 890);
+  assert.strictEqual(buyCr.creditsAdded, 900);
+  assert.strictEqual(alice.credits, 1040);
+
+  // Multi-pack quantity purchase (C-01 regression test: qty 2 of 250 CR = 500 CR!)
+  const buyMulti = engine.fulfillCreditPurchase(alice.id, {
+    sku: 'skycap_credits_250',
+    provider: 'google_play',
+    purchaseToken: 'play_multi_qty_token_222',
+    quantity: 2,
+  });
+  assert.strictEqual(buyMulti.ok, true);
+  assert.strictEqual(buyMulti.quantity, 2);
+  assert.strictEqual(buyMulti.creditsAdded, 500);
+  assert.strictEqual(alice.credits, 1540);
 
   // Replaying same receipt token MUST be rejected
   const replay = engine.fulfillCreditPurchase(alice.id, {
@@ -209,18 +227,20 @@ async function runTests() {
     assert.strictEqual(topEventA.data.topId, 'prism');
     assert.strictEqual(topEventA.data.purchased, true);
 
-    // PlayerA purchases a credit pack over WebSocket!
+    // PlayerA purchases 2x Starter Pack over WebSocket (500 CR)!
     wsA.send(
       JSON.stringify({
         type: 'purchase_credits',
         sku: 'skycap_credits_250',
-        provider: 'sandbox',
-        purchaseToken: 'sandbox_ws_test_9999',
+        provider: 'google_play',
+        quantity: 2,
+        purchaseToken: 'play_ws_multi_test_9999',
       })
     );
     const creditAck = await waitForMsg(inboxA, (m) => m.type === 'action_result' && m.action === 'purchase_credits');
     assert.strictEqual(creditAck.ok, true);
-    assert.strictEqual(creditAck.creditsAdded, 250);
+    assert.strictEqual(creditAck.quantity, 2);
+    assert.strictEqual(creditAck.creditsAdded, 500);
 
     wsA.close();
     wsB.close();

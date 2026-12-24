@@ -75,8 +75,9 @@
         <div class="stage-controls">
           <button id="btn-pan-left" class="pan-btn" title="Pan Left (A / Left Arrow)">&larr;</button>
           <button id="btn-ground" class="ground-btn" title="Drop back to street level (G)">Ground</button>
-          <span id="alt-badge" class="alt-badge">ALT 0F</span>
-          <span class="stage-hint">Click any tower to fly to its <strong>TOP</strong> &bull; Drag 2D / Scroll &bull; <kbd>Space</kbd> builds</span>
+          <span id="alt-badge" class="alt-badge">STREET</span>
+          <span class="stage-hint desktop-only">Click any tower to fly to its <strong>TOP</strong> &bull; Drag 2D / Scroll &bull; <kbd>Space</kbd> builds</span>
+          <span class="stage-hint mobile-only">Tap any tower for its <strong>TOP</strong> &bull; Drag to pan</span>
           <button id="btn-pan-right" class="pan-btn" title="Pan Right (D / Right Arrow)">&rarr;</button>
         </div>
       </section>
@@ -210,7 +211,7 @@
           <div id="inspect-empty" class="empty-state">
             <div class="empty-icon">&#127961;</div>
             <h3>Select a Rival Tower</h3>
-            <p>Click any rising tower on the skyline to watch its 9-dot seal flash live and attempt to <strong>CAP</strong> it permanently.</p>
+            <p>Tap any rising tower on the skyline to inspect it and trace its exact secret 9-dot passcode to <strong>CAP</strong> it.</p>
           </div>
 
           <!-- Active Rival Tower -->
@@ -369,14 +370,14 @@
           <span class="eyebrow">CURRENT BALANCE</span>
           <div class="balance-big"><span class="credit-icon">&#9670;</span> <span id="credits-modal-balance">150</span> CR</div>
         </div>
-        <span id="billing-provider-badge" class="badge accent">Play Sandbox Test Mode</span>
+        <span id="billing-provider-badge" class="badge accent">Secure Checkout</span>
       </div>
 
       <div id="credits-msg" class="form-msg hidden"></div>
       <div id="credits-pack-grid" class="credits-pack-grid"></div>
 
       <p class="small-note center credits-footnote">
-        Uses <strong>Google Play Billing</strong> automatically when packaged for Android Play Store; runs in instant Test Mode in desktop browser.
+        Credits are added instantly to your balance.
       </p>
     </div>
   </div>

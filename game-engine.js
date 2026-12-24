@@ -66,6 +66,7 @@ const TOWER_TOPS = [
 const TOWER_TOP_MAP = new Map(TOWER_TOPS.map((t) => [t.id, t]));
 
 // Google Play Store-ready consumable in-app product SKUs
+// Every larger pack strictly increases credits-per-dollar value!
 const CREDIT_PACKS = [
   {
     sku: 'skycap_credits_250',
@@ -73,30 +74,38 @@ const CREDIT_PACKS = [
     credits: 250,
     bonus: 0,
     priceUsd: '$0.99',
+    priceValue: 0.99,
+    valueTag: 'Standard rate',
     badge: null,
   },
   {
     sku: 'skycap_credits_750',
     name: 'Builder Pack',
-    credits: 750,
+    credits: 900,
     bonus: 150,
     priceUsd: '$2.99',
+    priceValue: 2.99,
+    valueTag: '+20% extra value',
     badge: 'POPULAR',
   },
   {
     sku: 'skycap_credits_2000',
     name: 'Skyline Pack',
-    credits: 2000,
-    bonus: 500,
+    credits: 2400,
+    bonus: 650,
     priceUsd: '$6.99',
+    priceValue: 6.99,
+    valueTag: '+36% extra value',
     badge: null,
   },
   {
     sku: 'skycap_credits_5000',
     name: 'Architect Vault',
-    credits: 5000,
-    bonus: 1500,
+    credits: 6000,
+    bonus: 2250,
     priceUsd: '$14.99',
+    priceValue: 14.99,
+    valueTag: '+58% extra value',
     badge: 'BEST VALUE',
   },
 ];
@@ -964,7 +973,7 @@ class GameEngine extends EventEmitter {
     return { ok: true, topId, purchased: false };
   }
 
-  fulfillCreditPurchase(playerId, { sku, provider = 'sandbox', purchaseToken = '' } = {}) {
+  fulfillCreditPurchase(playerId, { sku, provider = 'sandbox', purchaseToken = '', quantity = 1 } = {}) {
     const player = this.players.get(playerId);
     if (!player) return { ok: false, error: 'Player not registered.' };
 
@@ -979,6 +988,8 @@ class GameEngine extends EventEmitter {
       };
     }
 
+    const qty = Math.max(1, Math.min(99, Math.floor(Number(quantity) || 1)));
+
     // In production, replace this with Google Play Developer API purchases.products.get verification
     const token =
       typeof purchaseToken === 'string' && purchaseToken.trim().length >= 8
@@ -989,14 +1000,16 @@ class GameEngine extends EventEmitter {
       return { ok: false, error: 'This purchase receipt has already been redeemed.' };
     }
 
+    const creditsAdded = pack.credits * qty;
     this.processedReceipts.add(token);
-    player.credits = (player.credits || 0) + pack.credits;
+    player.credits = (player.credits || 0) + creditsAdded;
 
     this.emit('credits_purchased', {
       playerId: player.id,
       sku: pack.sku,
       packName: pack.name,
-      creditsAdded: pack.credits,
+      quantity: qty,
+      creditsAdded,
       newBalance: player.credits,
       provider: cleanProvider,
       receiptId: token,
@@ -1008,7 +1021,8 @@ class GameEngine extends EventEmitter {
       ok: true,
       sku: pack.sku,
       packName: pack.name,
-      creditsAdded: pack.credits,
+      quantity: qty,
+      creditsAdded,
       newBalance: player.credits,
       provider: cleanProvider,
       receiptId: token,

@@ -290,6 +290,7 @@ function createAppServer(options = {}) {
             sku: msg.sku,
             provider: msg.provider,
             purchaseToken: msg.purchaseToken,
+            quantity: msg.quantity,
           });
           client.send({
             type: 'action_result',

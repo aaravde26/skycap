@@ -389,12 +389,13 @@ html, body {
   bottom: 12px;
   left: 50%;
   transform: translateX(-50%);
+  max-width: calc(100% - 16px);
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   padding: 5px 10px;
   border-radius: 999px;
-  background: rgba(9, 14, 29, 0.75);
+  background: rgba(9, 14, 29, 0.78);
   backdrop-filter: blur(8px);
   border: 1px solid var(--border);
   z-index: 10;
@@ -404,6 +405,12 @@ html, body {
   font-size: 11.5px;
   color: var(--text-dim);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mobile-only {
+  display: none;
 }
 
 .stage-hint kbd {
@@ -556,12 +563,32 @@ html, body {
 
 .pattern-pad {
   display: block;
+  width: 240px;
+  height: 240px;
+  max-width: 100%;
   margin: 4px auto 8px;
   border-radius: 12px;
   background: radial-gradient(circle at center, rgba(30, 41, 59, 0.65), rgba(9, 13, 26, 0.92));
   border: 1px solid rgba(148, 163, 184, 0.18);
   touch-action: none;
   cursor: crosshair;
+}
+
+.pattern-pad.compact {
+  width: 210px;
+  height: 210px;
+}
+
+#mine-seal-preview {
+  width: 160px;
+  height: 160px;
+  display: block;
+}
+
+#monument-seal-canvas {
+  width: 190px;
+  height: 190px;
+  display: block;
 }
 
 .pad-actions {
@@ -1116,25 +1143,32 @@ html, body {
   border: 1px solid rgba(52, 211, 153, 0.35);
 }
 
-/* Modals */
+/* Modals (scrollable in portrait AND landscape!) */
 .modal-backdrop {
   position: fixed;
   inset: 0;
   background: rgba(4, 7, 16, 0.72);
   backdrop-filter: blur(8px);
-  display: grid;
-  place-items: center;
-  padding: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 12px;
   z-index: 50;
 }
 
 .modal-card {
   width: 100%;
   max-width: 470px;
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  margin: auto;
   background: linear-gradient(180deg, #101830, #0a1022);
   border: 1px solid rgba(148, 163, 184, 0.25);
   border-radius: 20px;
-  padding: 26px;
+  padding: 24px;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
 }
 
@@ -1464,10 +1498,10 @@ html, body {
   min-height: 15px;
 }
 
-.pack-sku {
-  font-size: 9.5px;
-  color: rgba(148, 163, 184, 0.55);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+.pack-value-line {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #7dd3fc;
 }
 
 .credits-footnote {
@@ -1477,6 +1511,67 @@ html, body {
 @media (max-width: 640px) {
   .shop-grid, .credits-pack-grid {
     grid-template-columns: 1fr;
+  }
+  .topbar {
+    padding: 0 8px;
+    gap: 6px;
+  }
+  .brand-sub {
+    display: none;
+  }
+  .brand-name {
+    font-size: 14px;
+  }
+  .topbar-right {
+    gap: 5px;
+  }
+  .stat-chip, .icon-pill, .profile-chip {
+    padding: 5px 8px;
+    font-size: 11px;
+  }
+  .profile-chip #profile-name {
+    max-width: 64px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+@media (max-width: 900px) {
+  .desktop-only {
+    display: none;
+  }
+  .mobile-only {
+    display: inline;
+  }
+  .stage-controls {
+    padding: 4px 8px;
+    gap: 6px;
+  }
+  .stage-hint {
+    font-size: 10.5px;
+  }
+}
+
+@media (max-height: 560px) {
+  .modal-card {
+    padding: 16px 18px;
+    max-width: 560px;
+  }
+  .modal-card h1 {
+    font-size: 24px;
+    margin-bottom: 4px;
+  }
+  .modal-lead {
+    font-size: 12px;
+    margin-bottom: 10px;
+  }
+  .rules-strip {
+    grid-template-columns: repeat(3, 1fr);
+    margin-bottom: 12px;
+  }
+  .rule-item {
+    padding: 7px;
+    font-size: 10.5px;
   }
 }
 

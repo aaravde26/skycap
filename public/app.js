@@ -120,11 +120,18 @@
 
   function renderPatternStatic(canvas, pattern, color = '#38bdf8', showNumbers = true) {
     if (!canvas) return;
-    const dpr = window.devicePixelRatio || 1;
-    const cssSize = canvas.clientWidth || canvas.width;
-    if (canvas.width !== Math.round(cssSize * dpr) || canvas.height !== Math.round(cssSize * dpr)) {
-      canvas.width = Math.round(cssSize * dpr);
-      canvas.height = Math.round(cssSize * dpr);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    if (!canvas.dataset.logicalSize) {
+      const attrSize = Number(canvas.getAttribute('width')) || 180;
+      canvas.dataset.logicalSize = String(Math.min(260, Math.max(120, attrSize)));
+    }
+    const cssSize = Number(canvas.dataset.logicalSize);
+    canvas.style.width = `${cssSize}px`;
+    canvas.style.height = `${cssSize}px`;
+    const targetPx = Math.round(cssSize * dpr);
+    if (canvas.width !== targetPx || canvas.height !== targetPx) {
+      canvas.width = targetPx;
+      canvas.height = targetPx;
     }
     const ctx = canvas.getContext('2d');
     ctx.save();
@@ -193,8 +200,14 @@
       this.color = options.color || '#38bdf8';
       this.submitOnRelease = Boolean(options.submitOnRelease);
       this.showNumbers = options.showNumbers !== false;
+      this.showGuide = Boolean(options.showGuide);
       this.onChange = options.onChange || (() => {});
       this.onSubmit = options.onSubmit || (() => {});
+
+      const attrSize = Number(canvas.getAttribute('width')) || 240;
+      this.logicalSize = Math.min(250, Math.max(180, attrSize));
+      this.canvas.style.width = `${this.logicalSize}px`;
+      this.canvas.style.height = `${this.logicalSize}px`;
 
       this.pattern = [];
       this.isDrawing = false;
@@ -322,11 +335,12 @@
     }
 
     draw() {
-      const dpr = window.devicePixelRatio || 1;
-      const cssSize = this.canvas.clientWidth || this.canvas.width || 250;
-      if (this.canvas.width !== Math.round(cssSize * dpr)) {
-        this.canvas.width = Math.round(cssSize * dpr);
-        this.canvas.height = Math.round(cssSize * dpr);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+      const cssSize = this.logicalSize;
+      const targetPx = Math.round(cssSize * dpr);
+      if (this.canvas.width !== targetPx || this.canvas.height !== targetPx) {
+        this.canvas.width = targetPx;
+        this.canvas.height = targetPx;
       }
 
       const ctx = this.canvas.getContext('2d');
@@ -338,6 +352,30 @@
       const strokeColor = now < this.flashUntil && this.flashColor ? this.flashColor : this.color;
       const pts = getDotPositions(cssSize, 0.2);
       const r = Math.max(9, cssSize * 0.056);
+
+      // Subtle guided swipe sample on empty Create Pad for new players
+      if (this.showGuide && this.pattern.length === 0 && !this.isDrawing && !this.disabled) {
+        const sample = [0, 1, 4, 7, 8, 5];
+        ctx.save();
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.22)';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([6, 6]);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        sample.forEach((d, idx) => {
+          const p = pts[d];
+          if (idx === 0) ctx.moveTo(p.x, p.y);
+          else ctx.lineTo(p.x, p.y);
+        });
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.72)';
+        ctx.font = '700 10.5px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('Swipe across 6–9 dots in one stroke', cssSize / 2, cssSize - 11);
+        ctx.restore();
+      }
 
       // Draw active lines
       if (this.pattern.length > 0) {
@@ -713,6 +751,7 @@
     color: state.playerColor,
     submitOnRelease: false,
     showNumbers: true,
+    showGuide: true,
     onChange: (pat) => {
       dom.createError.classList.add('hidden');
       if (pat.length < MIN_DOTS) {
@@ -1024,7 +1063,8 @@
           state.purchaseBusy = false;
           if (msg.ok) {
             sfx.capSuccess();
-            dom.creditsMsg.textContent = `+${msg.creditsAdded.toLocaleString()} CR added! (${msg.packName})`;
+            const qtyLabel = msg.quantity && msg.quantity > 1 ? `${msg.quantity}× ${msg.packName}` : msg.packName;
+            dom.creditsMsg.textContent = `+${msg.creditsAdded.toLocaleString()} CR added! (${qtyLabel})`;
             dom.creditsMsg.className = 'form-msg success';
             showBanner(`+${msg.creditsAdded.toLocaleString()} CREDITS ADDED!`, 'gold', 3000);
           } else {
@@ -1186,7 +1226,8 @@
       dom.mineTier.textContent = `${myTower.patternLength}-dot ${myTower.complexityTier}`;
       dom.mineSpeed.textContent = `${myTower.buildMultiplier.toFixed(2)}x auto-speed`;
       dom.mineGrowthBar.style.width = `${Math.round((myTower.buildProgress || 0) * 100)}%`;
-      dom.boostSub.textContent = 'Spacebar • +6 CR per floor';
+      const isTouch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+      dom.boostSub.textContent = isTouch ? 'Tap to build • +6 CR per floor' : 'Spacebar • +6 CR per floor';
 
       dom.mineDotsCount.textContent = String(myTower.patternLength);
       dom.mineFailedRaids.textContent = String(myTower.failedAttempts || 0);
@@ -1820,7 +1861,7 @@
 
   function animateShopPreviews(nowPerf) {
     if (dom.shopModal.classList.contains('hidden')) return;
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
     const color = state.playerColor || '#38bdf8';
 
     for (let i = 0; i < shopPreviewCanvases.length; i++) {
@@ -1891,6 +1932,7 @@
       sku: result.sku,
       provider: result.provider,
       purchaseToken: result.purchaseToken,
+      quantity: result.quantity || 1,
     });
   }
 
@@ -1903,13 +1945,18 @@
       const card = document.createElement('div');
       card.className = `credit-pack-card ${pack.badge ? 'featured' : ''}`;
       const priceLabel = window.SkycapBilling ? window.SkycapBilling.getDisplayPrice(pack) : pack.priceUsd;
+      const numericPrice = Number(pack.priceValue) || parseFloat(String(pack.priceUsd || '0.99').replace(/[^0-9.]/g, '')) || 0.99;
+      const crPerDollar = Math.round(pack.credits / numericPrice);
+      const valueLine = pack.valueTag
+        ? `~${crPerDollar} CR/$ • ${pack.valueTag}`
+        : `~${crPerDollar} CR/$`;
       card.innerHTML = `
         ${pack.badge ? `<span class="pack-ribbon">${escapeHtml(pack.badge)}</span>` : ''}
         <div>
           <div class="pack-name">${escapeHtml(pack.name)}</div>
           <div class="pack-amount">&#9670; ${pack.credits.toLocaleString()} CR</div>
           <div class="pack-bonus">${pack.bonus > 0 ? `+${pack.bonus.toLocaleString()} bonus included` : 'Instant delivery'}</div>
-          <div class="pack-sku">${escapeHtml(pack.sku)}</div>
+          <div class="pack-value-line">${escapeHtml(valueLine)}</div>
         </div>
       `;
 
@@ -1944,7 +1991,7 @@
 
   function drawSkyline(nowPerf) {
     const canvas = dom.skylineCanvas;
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
     const w = canvas.clientWidth || 800;
     const h = canvas.clientHeight || 600;
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
@@ -2047,7 +2094,8 @@
       ctx.fillText('THE SKYLINE IS WIDE OPEN', centerX, Math.min(groundY - 90, h * 0.45));
       ctx.font = '600 12.5px Inter, sans-serif';
       ctx.fillStyle = 'rgba(148, 163, 184, 0.85)';
-      ctx.fillText('Draw a secret 6–9 dot seal on the right to raise the first skyscraper!', centerX, Math.min(groundY - 64, h * 0.45 + 26));
+      const dirHint = window.innerWidth <= 900 ? 'below' : 'on the right';
+      ctx.fillText(`Draw a secret 6–9 dot seal ${dirHint} to raise the first skyscraper!`, centerX, Math.min(groundY - 64, h * 0.45 + 26));
       ctx.restore();
     }
 
@@ -2586,10 +2634,14 @@
     });
   });
 
-  // Boot
+  // Boot — skip intro modal for returning players with a saved callsign!
   dom.inputName.value = state.playerName || '';
   buildColorPicker();
   updateProfileBadge();
+  if (state.playerName && state.playerName.trim().length > 0) {
+    state.joined = true;
+    dom.joinModal.classList.add('hidden');
+  }
   connectWS();
   requestAnimationFrame(mainLoop);
 })();

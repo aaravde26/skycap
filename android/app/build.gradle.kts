@@ -25,8 +25,8 @@ android {
     applicationId = "com.aaravde26.skycap"
     minSdk = 26
     targetSdk = 37
-    versionCode = 1
-    versionName = "1.0.0"
+    versionCode = 3
+    versionName = "1.0.2"
   }
 
   signingConfigs {
@@ -47,6 +47,9 @@ android {
     release {
       isMinifyEnabled = true
       isShrinkResources = true
+      ndk {
+        debugSymbolLevel = "SYMBOL_TABLE"
+      }
       buildConfigField("String", "SKYCAP_URL", "\"$prodServerUrl\"")
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       if (keystorePropsFile.exists()) {

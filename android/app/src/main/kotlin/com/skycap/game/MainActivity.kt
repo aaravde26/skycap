@@ -35,19 +35,29 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
 
 class MainActivity : ComponentActivity() {
 
     private var webView: WebView? = null
     private lateinit var billingBridge: PlayBillingBridge
+    private var healthJob: Job? = null
 
     private var isLoading by mutableStateOf(true)
+    private var loadingStatus by mutableStateOf("Connecting to Live Skyline...")
     private var errorText by mutableStateOf<String?>(null)
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -69,23 +79,90 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 SkycapScreen(
-                    serverUrl = BuildConfig.SKYCAP_URL,
                     isLoading = isLoading,
+                    loadingStatus = loadingStatus,
                     errorText = errorText,
                     onRetry = {
-                        errorText = null
-                        isLoading = true
-                        webView?.loadUrl(BuildConfig.SKYCAP_URL)
+                        waitForServerAndLoad(BuildConfig.SKYCAP_URL)
                     },
                     onWebViewCreated = { created ->
                         webView = created
+                        waitForServerAndLoad(BuildConfig.SKYCAP_URL)
                     },
                 )
             }
         }
     }
 
+    /**
+     * Pings `/health` in the background while keeping the native SKYCAP splash screen up,
+     * so players NEVER see the server host's cold-start/waking-up HTML page.
+     */
+    private fun waitForServerAndLoad(baseUrl: String) {
+        healthJob?.cancel()
+        errorText = null
+        isLoading = true
+        loadingStatus = "Connecting to Live Skyline..."
+
+        val cleanBase = baseUrl.trimEnd('/')
+        val healthUrl = "$cleanBase/health"
+
+        healthJob = lifecycleScope.launch(Dispatchers.IO) {
+            val deadline = System.currentTimeMillis() + 75_000L
+            var attempt = 0
+            var ready = false
+
+            while (System.currentTimeMillis() < deadline) {
+                attempt++
+                if (attempt == 3) {
+                    withContext(Dispatchers.Main) {
+                        loadingStatus = "Waking up Live Skyline..."
+                    }
+                } else if (attempt == 10) {
+                    withContext(Dispatchers.Main) {
+                        loadingStatus = "Almost ready..."
+                    }
+                }
+
+                try {
+                    val conn = (URL(healthUrl).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 6_000
+                        readTimeout = 6_000
+                        requestMethod = "GET"
+                        instanceFollowRedirects = true
+                    }
+                    val code = conn.responseCode
+                    val body = if (code == 200) {
+                        conn.inputStream.bufferedReader().use { it.readText() }
+                    } else {
+                        ""
+                    }
+                    conn.disconnect()
+
+                    if (code == 200 && body.contains("\"ok\":true")) {
+                        ready = true
+                        break
+                    }
+                } catch (_: Exception) {
+                    // Server still waking up or temporary network blip; retry
+                }
+                delay(1_800L)
+            }
+
+            withContext(Dispatchers.Main) {
+                if (ready) {
+                    loadingStatus = "Entering Skyline..."
+                    webView?.loadUrl(cleanBase)
+                } else {
+                    isLoading = false
+                    errorText = "Unable to connect to the SkyCap skyline right now. Please check your connection and try again."
+                }
+            }
+        }
+    }
+
     override fun onDestroy() {
+        healthJob?.cancel()
         billingBridge.destroy()
         webView?.destroy()
         webView = null
@@ -95,8 +172,8 @@ class MainActivity : ComponentActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     @Composable
     private fun SkycapScreen(
-        serverUrl: String,
         isLoading: Boolean,
+        loadingStatus: String,
         errorText: String?,
         onRetry: () -> Unit,
         onWebViewCreated: (WebView) -> Unit,
@@ -136,7 +213,13 @@ class MainActivity : ComponentActivity() {
                         webChromeClient = WebChromeClient()
                         webViewClient = object : WebViewClient() {
                             override fun onPageFinished(view: WebView?, url: String?) {
-                                this@MainActivity.isLoading = false
+                                val title = view?.title.orEmpty()
+                                if (title.contains("SKYCAP", ignoreCase = true)) {
+                                    this@MainActivity.isLoading = false
+                                } else if (!url.isNullOrBlank() && url != "about:blank") {
+                                    // Host wake-up interstitial slipped through; re-poll /health under splash
+                                    waitForServerAndLoad(BuildConfig.SKYCAP_URL)
+                                }
                             }
 
                             override fun onReceivedError(
@@ -147,13 +230,12 @@ class MainActivity : ComponentActivity() {
                                 if (request?.isForMainFrame == true) {
                                     this@MainActivity.isLoading = false
                                     this@MainActivity.errorText =
-                                        "Could not reach SKYCAP server at $serverUrl.\n${error?.description ?: ""}"
+                                        "Could not reach the SkyCap server. Please check your internet connection and retry."
                                 }
                             }
                         }
 
                         onWebViewCreated(this)
-                        loadUrl(serverUrl)
                     }
                 },
             )
@@ -169,15 +251,23 @@ class MainActivity : ComponentActivity() {
                     Text(
                         text = "SKYCAP",
                         color = ComposeColor(0xFFF1F5F9),
-                        fontSize = 32.sp,
+                        fontSize = 34.sp,
                         fontWeight = FontWeight.Black,
-                        letterSpacing = 4.sp,
+                        letterSpacing = 5.sp,
                     )
-                    Spacer(Modifier.height(14.dp))
-                    CircularProgressIndicator(color = ComposeColor(0xFF38BDF8))
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "Connecting to Live Skyline...",
+                        text = "LIVE 9-DOT PASSCODE SKYLINE",
+                        color = ComposeColor(0xFF38BDF8),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 2.sp,
+                    )
+                    Spacer(Modifier.height(22.dp))
+                    CircularProgressIndicator(color = ComposeColor(0xFF38BDF8))
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        text = loadingStatus,
                         color = ComposeColor(0xFF94A3B8),
                         fontSize = 13.sp,
                     )

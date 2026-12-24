@@ -75,8 +75,8 @@
 
     getProviderLabel() {
       if (this.provider === 'android_native') return 'Google Play Billing';
-      if (this.provider === 'google_play_twa') return 'Google Play Billing (TWA)';
-      return 'Play Sandbox Test Mode';
+      if (this.provider === 'google_play_twa') return 'Google Play Billing';
+      return 'Secure Checkout';
     }
 
     async loadLocalizedPrices(skus) {
@@ -191,6 +191,7 @@
         ok: true,
         provider: 'sandbox',
         sku: pack.sku,
+        quantity: 1,
         purchaseToken: `sandbox_${rand}`,
       };
     }

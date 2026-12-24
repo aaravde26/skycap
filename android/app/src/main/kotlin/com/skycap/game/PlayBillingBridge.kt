@@ -87,10 +87,10 @@ class PlayBillingBridge(
             .setProductList(productList)
             .build()
 
-        billingClient.queryProductDetailsAsync(params) { billingResult, detailsList ->
+        billingClient.queryProductDetailsAsync(params) { billingResult, queryProductDetailsResult ->
             if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
                 val priceJson = JSONObject()
-                for (details in detailsList) {
+                for (details in queryProductDetailsResult.productDetailsList) {
                     productMap[details.productId] = details
                     val formatted = details.oneTimePurchaseOfferDetails?.formattedPrice
                     if (!formatted.isNullOrBlank()) {
@@ -126,6 +126,7 @@ class PlayBillingBridge(
                         put("ok", true)
                         put("provider", "sandbox")
                         put("sku", sku)
+                        put("quantity", 1)
                         put("purchaseToken", "android_dbg_${UUID.randomUUID().toString().take(12)}")
                     }
                     deliverCallback(callbackId, payload)
@@ -143,9 +144,13 @@ class PlayBillingBridge(
             pendingCallbackId = callbackId
             pendingSku = sku
 
-            val productParams = BillingFlowParams.ProductDetailsParams.newBuilder()
+            val productParamsBuilder = BillingFlowParams.ProductDetailsParams.newBuilder()
                 .setProductDetails(details)
-                .build()
+            val offerToken = details.oneTimePurchaseOfferDetails?.offerToken
+            if (!offerToken.isNullOrBlank()) {
+                productParamsBuilder.setOfferToken(offerToken)
+            }
+            val productParams = productParamsBuilder.build()
             val flowParams = BillingFlowParams.newBuilder()
                 .setProductDetailsParamsList(listOf(productParams))
                 .build()
@@ -178,6 +183,8 @@ class PlayBillingBridge(
             } ?: purchases.first()
 
             if (purchase.purchaseState == Purchase.PurchaseState.PURCHASED) {
+                // Respect multi-pack quantity chosen by the player in Google Play checkout!
+                val purchasedQty = purchase.quantity.coerceAtLeast(1)
                 // Consume so the player can purchase credit packs repeatedly
                 val consumeParams = ConsumeParams.newBuilder()
                     .setPurchaseToken(purchase.purchaseToken)
@@ -188,6 +195,7 @@ class PlayBillingBridge(
                             put("ok", true)
                             put("provider", "google_play")
                             put("sku", purchase.products.firstOrNull() ?: expectedSku ?: "")
+                            put("quantity", purchasedQty)
                             put("purchaseToken", token)
                         }
                         deliverCallback(callbackId, payload)
