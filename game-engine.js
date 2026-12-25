@@ -35,6 +35,12 @@ const PALETTE = [
 
 const MIN_PATTERN_LENGTH = 6;
 const MAX_PATTERN_LENGTH = 9;
+const DEFAULT_GRID_SIZE = 3;
+const BIG_GRID_SIZE = 4;
+const BIG_GRID_COST = 500;
+const BIG_GRID_BOUNTY_BONUS = 150;
+const CAP_TURBO_COST = 120;
+const CAP_TURBO_DURATION_MS = 60000;
 const BASE_FLOOR_GROWTH_SEC = 3.6;
 const BOOST_COOLDOWN_MS = 850;
 const BOOSTS_PER_FLASH = 4;
@@ -137,16 +143,47 @@ function sanitizeColor(raw) {
   return PALETTE[Math.floor(Math.random() * PALETTE.length)];
 }
 
-function dotCoords(d) {
-  return { r: Math.floor(d / 3), c: d % 3 };
+function sanitizeGridSize(raw) {
+  return Number(raw) === BIG_GRID_SIZE ? BIG_GRID_SIZE : DEFAULT_GRID_SIZE;
 }
 
-function segmentsIntersect(a1, a2, b1, b2) {
+function gcd(a, b) {
+  let x = Math.abs(a);
+  let y = Math.abs(b);
+  while (y !== 0) {
+    const t = x % y;
+    x = y;
+    y = t;
+  }
+  return x;
+}
+
+function dotCoords(d, gridSize = DEFAULT_GRID_SIZE) {
+  return { r: Math.floor(d / gridSize), c: d % gridSize };
+}
+
+function getIntermediateDots(a, b, gridSize = DEFAULT_GRID_SIZE) {
+  const pa = dotCoords(a, gridSize);
+  const pb = dotCoords(b, gridSize);
+  const dr = pb.r - pa.r;
+  const dc = pb.c - pa.c;
+  const steps = gcd(dr, dc);
+  if (steps <= 1) return [];
+  const mids = [];
+  for (let k = 1; k < steps; k++) {
+    const r = pa.r + (dr / steps) * k;
+    const c = pa.c + (dc / steps) * k;
+    mids.push(r * gridSize + c);
+  }
+  return mids;
+}
+
+function segmentsIntersect(a1, a2, b1, b2, gridSize = DEFAULT_GRID_SIZE) {
   if (a1 === b1 || a1 === b2 || a2 === b1 || a2 === b2) return false;
-  const p1 = dotCoords(a1);
-  const p2 = dotCoords(a2);
-  const p3 = dotCoords(b1);
-  const p4 = dotCoords(b2);
+  const p1 = dotCoords(a1, gridSize);
+  const p2 = dotCoords(a2, gridSize);
+  const p3 = dotCoords(b1, gridSize);
+  const p4 = dotCoords(b2, gridSize);
   const cross = (o, a, b) => (a.c - o.c) * (b.r - o.r) - (a.r - o.r) * (b.c - o.c);
   const d1 = cross(p3, p4, p1);
   const d2 = cross(p3, p4, p2);
@@ -155,7 +192,8 @@ function segmentsIntersect(a1, a2, b1, b2) {
   return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
 }
 
-function evaluatePatternComplexity(pattern) {
+function evaluatePatternComplexity(pattern, gridSize = DEFAULT_GRID_SIZE) {
+  const gs = sanitizeGridSize(gridSize);
   const len = pattern.length;
   let knightMoves = 0;
   let crossings = 0;
@@ -163,18 +201,49 @@ function evaluatePatternComplexity(pattern) {
   for (let i = 1; i < len; i++) {
     const a = pattern[i - 1];
     const b = pattern[i];
-    const pa = dotCoords(a);
-    const pb = dotCoords(b);
+    const pa = dotCoords(a, gs);
+    const pb = dotCoords(b, gs);
     const dr = Math.abs(pa.r - pb.r);
     const dc = Math.abs(pa.c - pb.c);
     if ((dr === 2 && dc === 1) || (dr === 1 && dc === 2)) {
       knightMoves += 1;
     }
     for (let j = 1; j < i - 1; j++) {
-      if (segmentsIntersect(pattern[j - 1], pattern[j], a, b)) {
+      if (segmentsIntersect(pattern[j - 1], pattern[j], a, b, gs)) {
         crossings += 1;
       }
     }
+  }
+
+  if (gs === BIG_GRID_SIZE) {
+    if (len <= 6) {
+      return {
+        tier: 'Mega Swift',
+        buildMultiplier: 1.18,
+        flashStepMs: 135,
+        knightMoves,
+        crossings,
+        difficultyScore: len + 4 + knightMoves * 1.5 + crossings,
+      };
+    }
+    if (len <= 8) {
+      return {
+        tier: 'Mega Standard',
+        buildMultiplier: 1.04,
+        flashStepMs: 120,
+        knightMoves,
+        crossings,
+        difficultyScore: len + 5 + knightMoves * 1.5 + crossings,
+      };
+    }
+    return {
+      tier: 'Mega Fortress',
+      buildMultiplier: 0.92,
+      flashStepMs: 105,
+      knightMoves,
+      crossings,
+      difficultyScore: len + 6 + knightMoves * 2 + crossings * 1.5,
+    };
   }
 
   if (len <= 6) {
@@ -207,7 +276,10 @@ function evaluatePatternComplexity(pattern) {
   };
 }
 
-function normalizePattern(rawDots) {
+function normalizePattern(rawDots, gridSize = DEFAULT_GRID_SIZE) {
+  const gs = sanitizeGridSize(gridSize);
+  const maxDots = gs * gs;
+
   if (!Array.isArray(rawDots)) {
     return { valid: false, error: 'Pattern must be a sequence of dots.' };
   }
@@ -217,7 +289,7 @@ function normalizePattern(rawDots) {
 
   for (const val of rawDots) {
     const dot = Number(val);
-    if (!Number.isInteger(dot) || dot < 0 || dot > 8) {
+    if (!Number.isInteger(dot) || dot < 0 || dot >= maxDots) {
       return { valid: false, error: 'Invalid dot index in pattern.' };
     }
     if (visited.has(dot)) {
@@ -226,10 +298,12 @@ function normalizePattern(rawDots) {
 
     if (pattern.length > 0) {
       const prev = pattern[pattern.length - 1];
-      const mid = MIDPOINTS[`${prev}-${dot}`];
-      if (mid !== undefined && !visited.has(mid)) {
-        visited.add(mid);
-        pattern.push(mid);
+      const mids = getIntermediateDots(prev, dot, gs);
+      for (const mid of mids) {
+        if (!visited.has(mid)) {
+          visited.add(mid);
+          pattern.push(mid);
+        }
       }
     }
 
@@ -243,14 +317,15 @@ function normalizePattern(rawDots) {
       error: `Connect at least ${MIN_PATTERN_LENGTH} dots to form a valid seal.`,
     };
   }
-  if (pattern.length > MAX_PATTERN_LENGTH) {
-    return { valid: false, error: 'Pattern cannot exceed 9 dots.' };
+  if (pattern.length > maxDots) {
+    return { valid: false, error: `Pattern cannot exceed ${maxDots} dots.` };
   }
 
   return {
     valid: true,
     pattern,
-    complexity: evaluatePatternComplexity(pattern),
+    gridSize: gs,
+    complexity: evaluatePatternComplexity(pattern, gs),
   };
 }
 
@@ -352,6 +427,7 @@ class GameEngine extends EventEmitter {
     this.towers = new Map();
     this.feed = [];
     this.capCooldowns = new Map(); // `${attackerId}:${towerId}` -> { expiresAt, failedAtFlashCount }
+    this._defenseCreditCooldowns = new Map(); // `${attackerId}:${towerId}` -> nextAwardAt
     this.processedReceipts = new Set();
     this.allowSandboxPurchases =
       options.allowSandboxPurchases !== undefined
@@ -430,6 +506,8 @@ class GameEngine extends EventEmitter {
           uncapsCount: 0,
           ownedTops: ['default'],
           equippedTop: 'default',
+          hasBigGrid: false,
+          capTurboUntil: 0,
           ...p,
           online: false,
         });
@@ -438,10 +516,12 @@ class GameEngine extends EventEmitter {
     if (Array.isArray(raw.towers)) {
       for (const t of raw.towers) {
         if (t.isBot) continue;
+        t.gridSize = sanitizeGridSize(t.gridSize);
         if (t.status === 'active') {
           if (!Array.isArray(t.pattern) || t.pattern.length < MIN_PATTERN_LENGTH) {
             const upgraded = generateRandomPattern(6, 8);
-            const comp = evaluatePatternComplexity(upgraded);
+            const comp = evaluatePatternComplexity(upgraded, DEFAULT_GRID_SIZE);
+            t.gridSize = DEFAULT_GRID_SIZE;
             t.pattern = upgraded;
             t.patternLength = upgraded.length;
             t.complexityTier = comp.tier;
@@ -625,6 +705,8 @@ class GameEngine extends EventEmitter {
         uncapsCount: 0,
         ownedTops: ['default'],
         equippedTop: 'default',
+        hasBigGrid: false,
+        capTurboUntil: 0,
         tallestTower: 0,
         towersBuilt: 0,
         isBot: false,
@@ -639,6 +721,8 @@ class GameEngine extends EventEmitter {
       if (typeof player.uncapsCount !== 'number') player.uncapsCount = 0;
       if (!Array.isArray(player.ownedTops)) player.ownedTops = ['default'];
       if (!player.equippedTop) player.equippedTop = 'default';
+      if (typeof player.hasBigGrid !== 'boolean') player.hasBigGrid = false;
+      if (typeof player.capTurboUntil !== 'number') player.capTurboUntil = 0;
       player.online = true;
       player.lastSeen = now;
       for (const t of this.towers.values()) {
@@ -681,7 +765,15 @@ class GameEngine extends EventEmitter {
       return { ok: false, error: 'You already have an active tower rising on the skyline!' };
     }
 
-    const norm = normalizePattern(rawPattern);
+    const requestedGrid = sanitizeGridSize(opts.gridSize);
+    if (requestedGrid === BIG_GRID_SIZE && !player.hasBigGrid) {
+      return {
+        ok: false,
+        error: `Unlock the 4×4 (16-dot) Mega Grid for ${BIG_GRID_COST} CR first!`,
+      };
+    }
+
+    const norm = normalizePattern(rawPattern, requestedGrid);
     if (!norm.valid) {
       return { ok: false, error: norm.error };
     }
@@ -701,6 +793,7 @@ class GameEngine extends EventEmitter {
       floors: initialFloors,
       buildProgress: 0,
       status: 'active',
+      gridSize: norm.gridSize,
       pattern: norm.pattern,
       patternLength: norm.pattern.length,
       complexityTier: norm.complexity.tier,
@@ -729,7 +822,8 @@ class GameEngine extends EventEmitter {
     }
 
     if (!opts.silent) {
-      this._pushFeed('build', `${player.name} raised a new ${tower.patternLength}-dot tower!`, {
+      const gridLabel = tower.gridSize === BIG_GRID_SIZE ? '4×4 Mega' : '3×3';
+      this._pushFeed('build', `${player.name} raised a new ${tower.patternLength}-dot (${gridLabel}) tower!`, {
         towerId: tower.id,
       });
     }
@@ -776,9 +870,10 @@ class GameEngine extends EventEmitter {
     return { ok: true, floors: tower.floors, flashed: false, nextBoostIn: BOOST_COOLDOWN_MS };
   }
 
-  resealTower(playerId, rawPattern) {
+  resealTower(playerId, rawPattern, requestedGridSize) {
+    const player = this.players.get(playerId);
     const tower = this.getActiveTowerForPlayer(playerId);
-    if (!tower) {
+    if (!player || !tower) {
       return { ok: false, error: 'No active tower to re-seal.' };
     }
     const now = Date.now();
@@ -791,11 +886,23 @@ class GameEngine extends EventEmitter {
       };
     }
 
-    const norm = normalizePattern(rawPattern);
+    const targetGrid =
+      requestedGridSize !== undefined
+        ? sanitizeGridSize(requestedGridSize)
+        : sanitizeGridSize(tower.gridSize);
+    if (targetGrid === BIG_GRID_SIZE && !player.hasBigGrid) {
+      return {
+        ok: false,
+        error: `Unlock the 4×4 (16-dot) Mega Grid for ${BIG_GRID_COST} CR first!`,
+      };
+    }
+
+    const norm = normalizePattern(rawPattern, targetGrid);
     if (!norm.valid) {
       return { ok: false, error: norm.error };
     }
 
+    tower.gridSize = norm.gridSize;
     tower.pattern = norm.pattern;
     tower.patternLength = norm.pattern.length;
     tower.complexityTier = norm.complexity.tier;
@@ -807,7 +914,8 @@ class GameEngine extends EventEmitter {
     tower.fragmentCursor = 0;
     tower.nextFlashAt = now + randomBeaconDelayMs();
 
-    this._pushFeed('reseal', `${tower.ownerName} re-sealed their lock (${tower.patternLength} dots) at ${tower.floors}F!`, {
+    const gridTag = tower.gridSize === BIG_GRID_SIZE ? '4×4 Mega ' : '';
+    this._pushFeed('reseal', `${tower.ownerName} re-sealed their ${gridTag}lock (${tower.patternLength} dots) at ${tower.floors}F!`, {
       towerId: tower.id,
     });
     this._scheduleSave();
@@ -829,9 +937,10 @@ class GameEngine extends EventEmitter {
     }
 
     const now = Date.now();
+    const turboActive = now < (attacker.capTurboUntil || 0);
     const cdKey = `${attackerId}:${towerId}`;
     const cd = this.capCooldowns.get(cdKey);
-    if (cd && now < cd.expiresAt) {
+    if (!turboActive && cd && now < cd.expiresAt) {
       return {
         ok: false,
         error: `Security lockout: ${Math.ceil((cd.expiresAt - now) / 1000)}s remaining.`,
@@ -839,7 +948,8 @@ class GameEngine extends EventEmitter {
       };
     }
 
-    const norm = normalizePattern(rawPattern);
+    const towerGrid = sanitizeGridSize(tower.gridSize);
+    const norm = normalizePattern(rawPattern, towerGrid);
     if (!norm.valid) {
       return { ok: false, error: norm.error };
     }
@@ -851,14 +961,15 @@ class GameEngine extends EventEmitter {
       tower.cappedAt = now;
       tower.finalFloors = tower.floors;
 
-      const points = 50 + tower.floors * 15 + (tower.patternLength - 5) * 20;
+      const gridBonus = towerGrid === BIG_GRID_SIZE ? BIG_GRID_BOUNTY_BONUS : 0;
+      const points = 50 + tower.floors * 15 + (tower.patternLength - 5) * 20 + gridBonus;
       attacker.capsCount += 1;
       attacker.capScore += points;
       attacker.credits = (attacker.credits || 0) + points;
 
       this._pushFeed(
         'cap',
-        `${attacker.name} CAPPED ${tower.ownerName}'s ${tower.patternLength}-dot tower at ${tower.floors}F! (+${points} CR)`,
+        `${attacker.name} CAPPED ${tower.ownerName}'s ${tower.patternLength}-dot${towerGrid === BIG_GRID_SIZE ? ' 4×4' : ''} tower at ${tower.floors}F! (+${points} CR)`,
         { towerId: tower.id, attackerId: attacker.id, ownerId: tower.ownerId, floors: tower.floors, points }
       );
 
@@ -871,6 +982,7 @@ class GameEngine extends EventEmitter {
         cappedByName: attacker.name,
         floors: tower.floors,
         points,
+        gridSize: towerGrid,
         pattern: tower.pattern,
       });
 
@@ -879,16 +991,26 @@ class GameEngine extends EventEmitter {
       return { ok: true, capped: true, points, floors: tower.floors };
     }
 
-    // FAILED ATTEMPT -> 15s lockout + must wait for next flash + defense credits for owner!
+    // FAILED ATTEMPT -> 6s lockout normally, or 0s instant retry during 1-min Cap Turbo!
     tower.failedAttempts += 1;
     const owner = this.players.get(tower.ownerId);
-    if (owner) {
+    const nextDefAward = this._defenseCreditCooldowns.get(cdKey) || 0;
+    let defenseCredits = 0;
+    if (owner && now >= nextDefAward) {
       owner.credits = (owner.credits || 0) + FAILED_RAID_CREDITS;
+      defenseCredits = FAILED_RAID_CREDITS;
+      this._defenseCreditCooldowns.set(cdKey, now + CAP_FAIL_COOLDOWN_MS);
     }
-    this.capCooldowns.set(cdKey, {
-      expiresAt: now + CAP_FAIL_COOLDOWN_MS,
-      failedAtFlashCount: tower.flashesEmitted || 0,
-    });
+
+    const cooldownMs = turboActive ? 0 : CAP_FAIL_COOLDOWN_MS;
+    if (!turboActive) {
+      this.capCooldowns.set(cdKey, {
+        expiresAt: now + CAP_FAIL_COOLDOWN_MS,
+        failedAtFlashCount: tower.flashesEmitted || 0,
+      });
+    } else {
+      this.capCooldowns.delete(cdKey);
+    }
 
     this.emit('cap_failed', {
       towerId: tower.id,
@@ -896,19 +1018,132 @@ class GameEngine extends EventEmitter {
       ownerName: tower.ownerName,
       attackerId: attacker.id,
       attackerName: attacker.name,
-      cooldownMs: CAP_FAIL_COOLDOWN_MS,
-      defenseCredits: FAILED_RAID_CREDITS,
+      cooldownMs,
+      turboActive,
+      defenseCredits,
     });
 
     return {
       ok: true,
       capped: false,
-      error: 'Lock rejected! 6s security lockout.',
-      cooldownMs: CAP_FAIL_COOLDOWN_MS,
+      turboActive,
+      error: turboActive
+        ? 'Lock rejected! TURBO active — retry instantly!'
+        : 'Lock rejected! 6s security lockout.',
+      cooldownMs,
     };
   }
 
-  uncapTower(playerId, towerId, rawPattern) {
+  activateCapTurbo(playerId) {
+    const player = this.players.get(playerId);
+    if (!player) return { ok: false, error: 'Player not registered.' };
+
+    const now = Date.now();
+    const existingRem = Math.max(0, (player.capTurboUntil || 0) - now);
+    if (existingRem > 0) {
+      return {
+        ok: false,
+        error: `Cap Turbo is already active (${Math.ceil(existingRem / 1000)}s left)!`,
+        turboRemainingMs: existingRem,
+      };
+    }
+
+    const balance = player.credits || 0;
+    if (balance < CAP_TURBO_COST) {
+      return {
+        ok: false,
+        error: `Not enough Credits! 1-Min Cap Turbo costs ${CAP_TURBO_COST} CR (you have ${balance} CR).`,
+        cost: CAP_TURBO_COST,
+        balance,
+      };
+    }
+
+    player.credits = balance - CAP_TURBO_COST;
+    player.capTurboUntil = now + CAP_TURBO_DURATION_MS;
+
+    // Immediately clear any active 6s lockouts for this player
+    const prefix = `${playerId}:`;
+    for (const key of Array.from(this.capCooldowns.keys())) {
+      if (key.startsWith(prefix)) {
+        this.capCooldowns.delete(key);
+      }
+    }
+
+    this._pushFeed('turbo', `${player.name} activated 1-MIN CAP TURBO! (0s lockout)`, {
+      playerId: player.id,
+    });
+
+    this.emit('cap_turbo_activated', {
+      playerId: player.id,
+      playerName: player.name,
+      cost: CAP_TURBO_COST,
+      durationMs: CAP_TURBO_DURATION_MS,
+      capTurboUntil: player.capTurboUntil,
+    });
+
+    this._scheduleSave(true);
+    this.emit('state_dirty');
+    return {
+      ok: true,
+      cost: CAP_TURBO_COST,
+      durationMs: CAP_TURBO_DURATION_MS,
+      capTurboUntil: player.capTurboUntil,
+      remainingCredits: player.credits,
+    };
+  }
+
+  unlockBigGrid(playerId) {
+    const player = this.players.get(playerId);
+    if (!player) return { ok: false, error: 'Player not registered.' };
+
+    if (player.hasBigGrid) {
+      return { ok: true, alreadyOwned: true, hasBigGrid: true, remainingCredits: player.credits };
+    }
+
+    const balance = player.credits || 0;
+    if (balance < BIG_GRID_COST) {
+      return {
+        ok: false,
+        error: `Not enough Credits! 4×4 Mega Grid costs ${BIG_GRID_COST} CR (you have ${balance} CR).`,
+        cost: BIG_GRID_COST,
+        balance,
+      };
+    }
+
+    player.credits = balance - BIG_GRID_COST;
+    player.hasBigGrid = true;
+
+    // Let owners with an active tower re-seal onto the 4x4 grid right away
+    const activeTower = this.getActiveTowerForPlayer(playerId);
+    if (activeTower) {
+      activeTower.lastResealAt = 0;
+    }
+
+    this._pushFeed('upgrade', `${player.name} unlocked the 4×4 MEGA GRID (16 dots) for ${BIG_GRID_COST} CR!`, {
+      playerId: player.id,
+      towerId: activeTower ? activeTower.id : null,
+    });
+
+    this.emit('big_grid_unlocked', {
+      playerId: player.id,
+      playerName: player.name,
+      cost: BIG_GRID_COST,
+      towerId: activeTower ? activeTower.id : null,
+      plotIndex: activeTower ? activeTower.plotIndex : null,
+      floors: activeTower ? activeTower.floors : null,
+    });
+
+    this._scheduleSave(true);
+    this.emit('state_dirty');
+    return {
+      ok: true,
+      cost: BIG_GRID_COST,
+      hasBigGrid: true,
+      remainingCredits: player.credits,
+    };
+  }
+
+  uncapTower(playerId, towerId, rawPattern, requestedGridSize) {
     const player = this.players.get(playerId);
     if (!player) return { ok: false, error: 'Player not registered.' };
 
@@ -921,7 +1156,18 @@ class GameEngine extends EventEmitter {
       return { ok: false, error: 'You can only pay Credits to uncap your own capped towers.' };
     }
 
-    const norm = normalizePattern(rawPattern);
+    const targetGrid =
+      requestedGridSize !== undefined
+        ? sanitizeGridSize(requestedGridSize)
+        : sanitizeGridSize(tower.gridSize);
+    if (targetGrid === BIG_GRID_SIZE && !player.hasBigGrid) {
+      return {
+        ok: false,
+        error: `Unlock the 4×4 (16-dot) Mega Grid for ${BIG_GRID_COST} CR first!`,
+      };
+    }
+
+    const norm = normalizePattern(rawPattern, targetGrid);
     if (!norm.valid) {
       return { ok: false, error: norm.error };
     }
@@ -958,6 +1204,7 @@ class GameEngine extends EventEmitter {
     tower.cappedByName = null;
     tower.cappedAt = null;
     tower.finalFloors = null;
+    tower.gridSize = norm.gridSize;
     tower.pattern = norm.pattern;
     tower.patternLength = norm.pattern.length;
     tower.complexityTier = norm.complexity.tier;
@@ -1177,9 +1424,11 @@ class GameEngine extends EventEmitter {
 
   getPublicTower(tower, viewerId) {
     const isOwner = tower.ownerId === viewerId;
+    const viewer = viewerId ? this.players.get(viewerId) : null;
     const cd = viewerId ? this.capCooldowns.get(`${viewerId}:${tower.id}`) : null;
     const now = Date.now();
-    const lockoutRemainingMs = cd ? Math.max(0, cd.expiresAt - now) : 0;
+    const viewerTurboActive = Boolean(viewer && now < (viewer.capTurboUntil || 0));
+    const lockoutRemainingMs = !viewerTurboActive && cd ? Math.max(0, cd.expiresAt - now) : 0;
 
     return {
       id: tower.id,
@@ -1192,6 +1441,7 @@ class GameEngine extends EventEmitter {
       floors: tower.floors,
       buildProgress: Number(tower.buildProgress.toFixed(3)),
       status: tower.status,
+      gridSize: sanitizeGridSize(tower.gridSize),
       patternLength: tower.patternLength,
       complexityTier: tower.complexityTier,
       buildMultiplier: tower.buildMultiplier,
@@ -1230,6 +1480,7 @@ class GameEngine extends EventEmitter {
         floors: t.floors,
         status: t.status,
         cappedByName: t.cappedByName,
+        gridSize: sanitizeGridSize(t.gridSize),
         patternLength: t.patternLength,
       }));
 
@@ -1247,21 +1498,35 @@ class GameEngine extends EventEmitter {
       }));
 
     const onlineHumans = this.onlinePlayerIds.size;
+    const now = Date.now();
+    const meRaw = viewerId ? this.players.get(viewerId) || null : null;
+    const me = meRaw
+      ? {
+          ...meRaw,
+          capTurboRemainingMs: Math.max(0, (meRaw.capTurboUntil || 0) - now),
+        }
+      : null;
 
     return {
-      serverTime: Date.now(),
+      serverTime: now,
       onlineCount: onlineHumans,
       onlineHumans,
       towers,
       towerTops: TOWER_TOPS,
       creditPacks: CREDIT_PACKS,
+      features: {
+        capTurboCost: CAP_TURBO_COST,
+        capTurboDurationMs: CAP_TURBO_DURATION_MS,
+        bigGridCost: BIG_GRID_COST,
+        bigGridBountyBonus: BIG_GRID_BOUNTY_BONUS,
+      },
       allowSandboxPurchases: this.allowSandboxPurchases,
       leaderboard: {
         tallestTowers,
         topCappers,
       },
       feed: this.feed.slice(0, 18),
-      me: viewerId ? this.players.get(viewerId) || null : null,
+      me,
     };
   }
 }
@@ -1272,7 +1537,14 @@ module.exports = {
   patternsEqual,
   evaluatePatternComplexity,
   generateRandomPattern,
+  getIntermediateDots,
   MIN_PATTERN_LENGTH,
+  DEFAULT_GRID_SIZE,
+  BIG_GRID_SIZE,
+  BIG_GRID_COST,
+  BIG_GRID_BOUNTY_BONUS,
+  CAP_TURBO_COST,
+  CAP_TURBO_DURATION_MS,
   CAP_FAIL_COOLDOWN_MS,
   STARTING_CREDITS,
   TOWER_TOPS,

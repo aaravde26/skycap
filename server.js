@@ -133,6 +133,14 @@ function createAppServer(options = {}) {
     wss.broadcast({ type: 'top_equipped', data: info });
   });
 
+  engine.on('cap_turbo_activated', (info) => {
+    wss.broadcast({ type: 'cap_turbo_activated', data: info });
+  });
+
+  engine.on('big_grid_unlocked', (info) => {
+    wss.broadcast({ type: 'big_grid_unlocked', data: info });
+  });
+
   engine.on('cap_failed', (info) => {
     // Notify everyone for visual spark on the tower + targeted alert to owner
     for (const client of wss.clients) {
@@ -188,7 +196,7 @@ function createAppServer(options = {}) {
             client.send({ type: 'action_result', action: 'create_tower', ok: false, error: 'Join first.' });
             return;
           }
-          const res = engine.createTower(sess.playerId, msg.pattern);
+          const res = engine.createTower(sess.playerId, msg.pattern, { gridSize: msg.gridSize });
           client.send({
             type: 'action_result',
             action: 'create_tower',
@@ -212,7 +220,7 @@ function createAppServer(options = {}) {
 
         case 'reseal': {
           if (!sess.playerId) return;
-          const res = engine.resealTower(sess.playerId, msg.pattern);
+          const res = engine.resealTower(sess.playerId, msg.pattern, msg.gridSize);
           client.send({
             type: 'action_result',
             action: 'reseal',
@@ -242,7 +250,7 @@ function createAppServer(options = {}) {
             client.send({ type: 'action_result', action: 'uncap_tower', ok: false, error: 'Join first.' });
             return;
           }
-          const res = engine.uncapTower(sess.playerId, msg.towerId, msg.pattern);
+          const res = engine.uncapTower(sess.playerId, msg.towerId, msg.pattern, msg.gridSize);
           client.send({
             type: 'action_result',
             action: 'uncap_tower',
@@ -251,6 +259,34 @@ function createAppServer(options = {}) {
             towerId: msg.towerId,
             cost: res.cost,
             remainingCredits: res.remainingCredits,
+          });
+          break;
+        }
+
+        case 'activate_turbo': {
+          if (!sess.playerId) {
+            client.send({ type: 'action_result', action: 'activate_turbo', ok: false, error: 'Join first.' });
+            return;
+          }
+          const res = engine.activateCapTurbo(sess.playerId);
+          client.send({
+            type: 'action_result',
+            action: 'activate_turbo',
+            ...res,
+          });
+          break;
+        }
+
+        case 'unlock_big_grid': {
+          if (!sess.playerId) {
+            client.send({ type: 'action_result', action: 'unlock_big_grid', ok: false, error: 'Join first.' });
+            return;
+          }
+          const res = engine.unlockBigGrid(sess.playerId);
+          client.send({
+            type: 'action_result',
+            action: 'unlock_big_grid',
+            ...res,
           });
           break;
         }

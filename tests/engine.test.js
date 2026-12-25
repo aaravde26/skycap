@@ -8,6 +8,10 @@ const {
   patternsEqual,
   MIN_PATTERN_LENGTH,
   CAP_FAIL_COOLDOWN_MS,
+  CAP_TURBO_COST,
+  CAP_TURBO_DURATION_MS,
+  BIG_GRID_COST,
+  BIG_GRID_BOUNTY_BONUS,
   TOWER_TOPS,
   CREDIT_PACKS,
 } = require('../game-engine');
@@ -278,15 +282,22 @@ async function runTests() {
   const redisUrl = `http://127.0.0.1:${redisPort}`;
 
   try {
-    // Instance 1 creates player, tower, purchases Credits & Tower Top, then shuts down (redeploy)
+    // Instance 1 creates player, tower, purchases Credits, 4x4 Mega Grid, Turbo & Tower Top, then shuts down (redeploy)
     const e1 = new GameEngine({ dataFile: null, redisUrl, redisToken: 'test-secret-token' });
     await e1.init();
     assert.strictEqual(e1.getStorageMode(), 'upstash-redis');
     const p1 = e1.registerPlayer('persist_user', 'SkyKing', '#fbbf24');
-    const t1 = e1.createTower(p1.id, [0, 5, 6, 1, 8, 3]);
+    e1.fulfillCreditPurchase(p1.id, { sku: 'skycap_credits_2000', provider: 'google_play', purchaseToken: 'tok_persist_1' });
+    const unlocked = e1.unlockBigGrid(p1.id);
+    assert.strictEqual(unlocked.ok, true);
+    assert.strictEqual(unlocked.cost, BIG_GRID_COST);
+    const t1 = e1.createTower(p1.id, [0, 3, 15, 12], { gridSize: 4 });
     assert.strictEqual(t1.ok, true);
-    e1.fulfillCreditPurchase(p1.id, { sku: 'skycap_credits_750', provider: 'google_play', purchaseToken: 'tok_persist_1' });
+    assert.strictEqual(t1.tower.gridSize, 4);
+    assert.deepStrictEqual(t1.tower.pattern, [0, 1, 2, 3, 7, 11, 15, 14, 13, 12]);
     e1.buyTop(p1.id, 'crown');
+    const turboOn = e1.activateCapTurbo(p1.id);
+    assert.strictEqual(turboOn.ok, true);
     await e1.stop();
 
     // Instance 2 boots fresh with ZERO local disk -> restores EVERYTHING from cloud Redis!
@@ -296,15 +307,99 @@ async function runTests() {
     assert.ok(restoredPlayer, 'Player should survive redeploy');
     assert.strictEqual(restoredPlayer.name, 'SkyKing');
     assert.strictEqual(restoredPlayer.equippedTop, 'crown');
-    assert.ok(restoredPlayer.credits > 400);
+    assert.strictEqual(restoredPlayer.hasBigGrid, true);
+    assert.ok(restoredPlayer.capTurboUntil > Date.now());
+    assert.ok(restoredPlayer.credits > 1000);
     assert.strictEqual(e2.towers.size, 1);
+    const restoredTower = Array.from(e2.towers.values())[0];
+    assert.strictEqual(restoredTower.gridSize, 4);
     assert.strictEqual(e2.processedReceipts.has('tok_persist_1'), true);
     await e2.stop();
   } finally {
     await new Promise((r) => mockRedis.close(r));
   }
 
-  console.log('ALL ZERO-FLASH & CLOUD PERSISTENCE TESTS PASSED!');
+  console.log('5. Testing 1-Minute Cap Turbo (0s lockout) & 500 CR 4x4 Mega Grid...');
+  assert.strictEqual(BIG_GRID_COST, 500);
+  assert.strictEqual(CAP_TURBO_DURATION_MS, 60000);
+
+  // 4x4 midpoint expansion: corner-to-corner diagonal 0 -> 15 inserts 5 and 10
+  const diag4 = normalizePattern([0, 15, 12, 3], 4);
+  assert.strictEqual(diag4.valid, true);
+  assert.strictEqual(diag4.gridSize, 4);
+  assert.deepStrictEqual(diag4.pattern, [0, 5, 10, 15, 14, 13, 12, 9, 6, 3]);
+
+  const e5 = new GameEngine({ dataFile: null });
+  const owner = e5.registerPlayer('grid_owner', 'VaultMaster', '#a78bfa');
+  const raider = e5.registerPlayer('turbo_raider', 'SpeedBreaker', '#22d3ee');
+
+  // Cannot create 4x4 tower before unlocking for 500 CR
+  const blocked4 = e5.createTower(owner.id, [0, 1, 2, 3, 7, 11], { gridSize: 4 });
+  assert.strictEqual(blocked4.ok, false);
+
+  // Cannot unlock 4x4 with only 150 starter CR
+  const poorUnlock = e5.unlockBigGrid(owner.id);
+  assert.strictEqual(poorUnlock.ok, false);
+
+  // Give owner 500 CR -> unlock 4x4 -> deducts exact 500 CR
+  owner.credits = 650;
+  const goodUnlock = e5.unlockBigGrid(owner.id);
+  assert.strictEqual(goodUnlock.ok, true);
+  assert.strictEqual(owner.credits, 150);
+  assert.strictEqual(owner.hasBigGrid, true);
+
+  // Create 4x4 tower (10-dot perimeter lock)
+  const megaTowerRes = e5.createTower(owner.id, [0, 3, 15, 12], { gridSize: 4 });
+  assert.strictEqual(megaTowerRes.ok, true);
+  const megaTower = megaTowerRes.tower;
+  assert.strictEqual(megaTower.gridSize, 4);
+  assert.strictEqual(megaTower.patternLength, 10);
+
+  // Raider fails without Turbo -> gets 6s lockout
+  const ownerBeforeFail = owner.credits;
+  const miss1 = e5.attemptCap(raider.id, megaTower.id, [0, 1, 2, 3, 7, 11]);
+  assert.strictEqual(miss1.ok, true);
+  assert.strictEqual(miss1.capped, false);
+  assert.strictEqual(miss1.cooldownMs, CAP_FAIL_COOLDOWN_MS);
+  assert.strictEqual(owner.credits, ownerBeforeFail + 15);
+
+  // Immediate retry without Turbo is blocked
+  const blockedRetry = e5.attemptCap(raider.id, megaTower.id, [0, 1, 2, 3, 7, 11]);
+  assert.strictEqual(blockedRetry.ok, false);
+  assert.ok(blockedRetry.cooldownMs > 0);
+
+  // Raider activates 1-Minute Cap Turbo (120 CR) -> clears lockout immediately!
+  const raiderStartCr = raider.credits; // 150 CR
+  const turboRes = e5.activateCapTurbo(raider.id);
+  assert.strictEqual(turboRes.ok, true);
+  assert.strictEqual(raider.credits, raiderStartCr - CAP_TURBO_COST);
+
+  // Duplicate activation while already active is blocked (no wasted credits!)
+  const dupTurbo = e5.activateCapTurbo(raider.id);
+  assert.strictEqual(dupTurbo.ok, false);
+
+  // Now rapid-fire failed guesses during Turbo have 0s lockout and don't spam owner defense credits!
+  const ownerBeforeTurboSpam = owner.credits;
+  const turboMiss1 = e5.attemptCap(raider.id, megaTower.id, [15, 14, 13, 12, 8, 4]);
+  assert.strictEqual(turboMiss1.ok, true);
+  assert.strictEqual(turboMiss1.capped, false);
+  assert.strictEqual(turboMiss1.turboActive, true);
+  assert.strictEqual(turboMiss1.cooldownMs, 0);
+
+  const turboMiss2 = e5.attemptCap(raider.id, megaTower.id, [3, 2, 1, 0, 4, 8]);
+  assert.strictEqual(turboMiss2.ok, true);
+  assert.strictEqual(turboMiss2.capped, false);
+  assert.strictEqual(turboMiss2.cooldownMs, 0);
+  assert.strictEqual(owner.credits, ownerBeforeTurboSpam); // Anti-farm throttle holds!
+
+  // Immediate winning guess succeeds and awards +BIG_GRID_BOUNTY_BONUS!
+  const turboWin = e5.attemptCap(raider.id, megaTower.id, [0, 3, 15, 12]);
+  assert.strictEqual(turboWin.ok, true);
+  assert.strictEqual(turboWin.capped, true);
+  const expectedBounty = 50 + megaTower.floors * 15 + (megaTower.patternLength - 5) * 20 + BIG_GRID_BOUNTY_BONUS;
+  assert.strictEqual(turboWin.points, expectedBounty);
+
+  console.log('ALL ZERO-FLASH, TURBO, 4x4 MEGA GRID & CLOUD PERSISTENCE TESTS PASSED!');
 }
 
 runTests().catch((err) => {

@@ -102,24 +102,58 @@
 
   const sfx = new SoundFX();
 
+  function gcd(a, b) {
+    let x = Math.abs(a);
+    let y = Math.abs(b);
+    while (y !== 0) {
+      const t = x % y;
+      x = y;
+      y = t;
+    }
+    return x;
+  }
+
+  function getIntermediateDots(a, b, gridSize = 3) {
+    const r1 = Math.floor(a / gridSize);
+    const c1 = a % gridSize;
+    const r2 = Math.floor(b / gridSize);
+    const c2 = b % gridSize;
+    const dr = r2 - r1;
+    const dc = c2 - c1;
+    const steps = gcd(dr, dc);
+    if (steps <= 1) return [];
+    const out = [];
+    for (let k = 1; k < steps; k++) {
+      const r = r1 + (dr / steps) * k;
+      const c = c1 + (dc / steps) * k;
+      out.push(r * gridSize + c);
+    }
+    return out;
+  }
+
   // =========================================================
-  // Pattern Helper & Interactive 9-Dot Pad Component
+  // Pattern Helper & Interactive 3x3 / 4x4 Dot Pad Component
   // =========================================================
-  function getDotPositions(size, padRatio = 0.2) {
-    const pad = size * padRatio;
-    const step = (size - pad * 2) / 2;
+  function getDotPositions(size, padRatio = 0.2, gridSize = 3) {
+    const gs = gridSize === 4 ? 4 : 3;
+    const effPadRatio = gs === 4 ? Math.min(padRatio, 0.145) : padRatio;
+    const pad = size * effPadRatio;
+    const step = (size - pad * 2) / (gs - 1);
     const pts = [];
-    for (let i = 0; i < 9; i++) {
+    const total = gs * gs;
+    for (let i = 0; i < total; i++) {
       pts.push({
-        x: pad + (i % 3) * step,
-        y: pad + Math.floor(i / 3) * step,
+        x: pad + (i % gs) * step,
+        y: pad + Math.floor(i / gs) * step,
       });
     }
     return pts;
   }
 
-  function renderPatternStatic(canvas, pattern, color = '#38bdf8', showNumbers = true) {
+  function renderPatternStatic(canvas, pattern, color = '#38bdf8', showNumbers = true, gridSize = 3) {
     if (!canvas) return;
+    const gs = gridSize === 4 ? 4 : 3;
+    const totalDots = gs * gs;
     const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
     if (!canvas.dataset.logicalSize) {
       const attrSize = Number(canvas.getAttribute('width')) || 180;
@@ -138,20 +172,21 @@
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, cssSize, cssSize);
 
-    const pts = getDotPositions(cssSize, 0.22);
-    const r = Math.max(8, cssSize * 0.068);
+    const pts = getDotPositions(cssSize, 0.22, gs);
+    const r = gs === 4 ? Math.max(6.5, cssSize * 0.05) : Math.max(8, cssSize * 0.068);
 
     // Draw connecting lines
     if (Array.isArray(pattern) && pattern.length > 1) {
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.strokeStyle = color;
-      ctx.lineWidth = Math.max(3, cssSize * 0.025);
+      ctx.lineWidth = Math.max(2.5, cssSize * (gs === 4 ? 0.02 : 0.025));
       ctx.shadowColor = color;
       ctx.shadowBlur = 12;
       ctx.beginPath();
       pattern.forEach((d, i) => {
         const p = pts[d];
+        if (!p) return;
         if (i === 0) ctx.moveTo(p.x, p.y);
         else ctx.lineTo(p.x, p.y);
       });
@@ -165,7 +200,7 @@
       pattern.forEach((d, idx) => indexMap.set(d, idx));
     }
 
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < totalDots; i++) {
       const p = pts[i];
       const seq = indexMap.get(i);
       const active = seq !== undefined;
@@ -177,14 +212,14 @@
 
       if (active) {
         ctx.beginPath();
-        ctx.arc(p.x, p.y, r * 1.38, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, r * 1.35, 0, Math.PI * 2);
         ctx.strokeStyle = seq === 0 ? 'rgba(251, 191, 36, 0.55)' : `${color}66`;
         ctx.lineWidth = 2;
         ctx.stroke();
 
         if (showNumbers) {
           ctx.fillStyle = '#070b18';
-          ctx.font = `800 ${Math.round(r * 1.15)}px Inter, sans-serif`;
+          ctx.font = `800 ${Math.round(r * (seq >= 9 ? 0.95 : 1.12))}px Inter, sans-serif`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.fillText(String(seq + 1), p.x, p.y + 0.5);
@@ -198,6 +233,7 @@
     constructor(canvas, options = {}) {
       this.canvas = canvas;
       this.color = options.color || '#38bdf8';
+      this.gridSize = options.gridSize === 4 ? 4 : 3;
       this.submitOnRelease = Boolean(options.submitOnRelease);
       this.showNumbers = options.showNumbers !== false;
       this.showGuide = Boolean(options.showGuide);
@@ -222,6 +258,18 @@
 
     setColor(c) {
       this.color = c;
+      this.draw();
+    }
+
+    setGridSize(gs) {
+      const next = gs === 4 ? 4 : 3;
+      if (this.gridSize !== next) {
+        this.gridSize = next;
+        this.pattern = [];
+        this.isDrawing = false;
+        this.pointerPos = null;
+        this.onChange(this.pattern);
+      }
       this.draw();
     }
 
@@ -265,9 +313,9 @@
     }
 
     _hitDot(x, y, size) {
-      const pts = getDotPositions(size, 0.2);
-      const hitRadius = size * 0.115;
-      for (let i = 0; i < 9; i++) {
+      const pts = getDotPositions(size, 0.2, this.gridSize);
+      const hitRadius = size * (this.gridSize === 4 ? 0.085 : 0.115);
+      for (let i = 0; i < pts.length; i++) {
         const dx = x - pts[i].x;
         const dy = y - pts[i].y;
         if (dx * dx + dy * dy <= hitRadius * hitRadius) {
@@ -281,10 +329,12 @@
       if (this.pattern.includes(dot)) return false;
       if (this.pattern.length > 0) {
         const prev = this.pattern[this.pattern.length - 1];
-        const mid = MIDPOINTS[`${prev}-${dot}`];
-        if (mid !== undefined && !this.pattern.includes(mid)) {
-          this.pattern.push(mid);
-          sfx.dot(this.pattern.length - 1);
+        const mids = getIntermediateDots(prev, dot, this.gridSize);
+        for (const mid of mids) {
+          if (!this.pattern.includes(mid)) {
+            this.pattern.push(mid);
+            sfx.dot(this.pattern.length - 1);
+          }
         }
       }
       this.pattern.push(dot);
@@ -348,16 +398,17 @@
       ctx.scale(dpr, dpr);
       ctx.clearRect(0, 0, cssSize, cssSize);
 
+      const gs = this.gridSize;
       const now = performance.now();
       const strokeColor = now < this.flashUntil && this.flashColor ? this.flashColor : this.color;
-      const pts = getDotPositions(cssSize, 0.2);
-      const r = Math.max(9, cssSize * 0.056);
+      const pts = getDotPositions(cssSize, 0.2, gs);
+      const r = gs === 4 ? Math.max(7.5, cssSize * 0.044) : Math.max(9, cssSize * 0.056);
 
       // Subtle guided swipe sample on empty Create Pad for new players
       if (this.showGuide && this.pattern.length === 0 && !this.isDrawing && !this.disabled) {
-        const sample = [0, 1, 4, 7, 8, 5];
+        const sample = gs === 4 ? [0, 1, 5, 10, 11, 15] : [0, 1, 4, 7, 8, 5];
         ctx.save();
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.22)';
+        ctx.strokeStyle = gs === 4 ? 'rgba(167, 139, 250, 0.28)' : 'rgba(56, 189, 248, 0.22)';
         ctx.lineWidth = 3;
         ctx.setLineDash([6, 6]);
         ctx.lineCap = 'round';
@@ -373,7 +424,11 @@
         ctx.fillStyle = 'rgba(148, 163, 184, 0.72)';
         ctx.font = '700 10.5px Inter, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('Swipe across 6–9 dots in one stroke', cssSize / 2, cssSize - 11);
+        ctx.fillText(
+          gs === 4 ? 'Swipe across 6–16 dots in one stroke' : 'Swipe across 6–9 dots in one stroke',
+          cssSize / 2,
+          cssSize - 9
+        );
         ctx.restore();
       }
 
@@ -382,13 +437,14 @@
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
         ctx.strokeStyle = strokeColor;
-        ctx.lineWidth = Math.max(4, cssSize * 0.022);
+        ctx.lineWidth = Math.max(3.5, cssSize * (gs === 4 ? 0.018 : 0.022));
         ctx.shadowColor = strokeColor;
         ctx.shadowBlur = 14;
 
         ctx.beginPath();
         this.pattern.forEach((d, idx) => {
           const p = pts[d];
+          if (!p) return;
           if (idx === 0) ctx.moveTo(p.x, p.y);
           else ctx.lineTo(p.x, p.y);
         });
@@ -399,15 +455,15 @@
         ctx.shadowBlur = 0;
       }
 
-      // Draw 9 dots
-      for (let i = 0; i < 9; i++) {
+      // Draw dots (9 for 3x3, 16 for 4x4)
+      for (let i = 0; i < pts.length; i++) {
         const p = pts[i];
         const seq = this.pattern.indexOf(i);
         const selected = seq !== -1;
 
         // Subtle outer socket
         ctx.beginPath();
-        ctx.arc(p.x, p.y, r * 1.5, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, r * 1.46, 0, Math.PI * 2);
         ctx.fillStyle = selected ? `${strokeColor}22` : 'rgba(148, 163, 184, 0.06)';
         ctx.fill();
         ctx.strokeStyle = selected ? `${strokeColor}99` : 'rgba(148, 163, 184, 0.22)';
@@ -422,7 +478,7 @@
 
         if (selected && this.showNumbers) {
           ctx.fillStyle = '#070b18';
-          ctx.font = `800 ${Math.round(r * 1.05)}px Inter, sans-serif`;
+          ctx.font = `800 ${Math.round(r * (seq >= 9 ? 0.92 : 1.05))}px Inter, sans-serif`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.fillText(String(seq + 1), p.x, p.y + 0.5);
@@ -576,6 +632,16 @@
     towerMap: new Map(),
     towerTops: [],
     creditPacks: [],
+    features: {
+      capTurboCost: 120,
+      capTurboDurationMs: 60000,
+      bigGridCost: 500,
+      bigGridBountyBonus: 150,
+    },
+    capTurboLocalUntil: 0,
+    createGridSize: 3,
+    resealGridSize: 3,
+    uncapGridSize: 3,
     purchaseBusy: false,
     leaderboard: { tallestTowers: [], topCappers: [] },
     feed: [],
@@ -652,6 +718,13 @@
     mineCreate: document.getElementById('mine-create'),
     mineUncapQuick: document.getElementById('mine-uncap-quick'),
     mineCappedList: document.getElementById('mine-capped-list'),
+    createGridBadge: document.getElementById('create-grid-badge'),
+    btnCreateGrid3: document.getElementById('btn-create-grid-3'),
+    btnCreateGrid4: document.getElementById('btn-create-grid-4'),
+    createGridHint: document.getElementById('create-grid-hint'),
+    btnCreateGridBuyCredits: document.getElementById('btn-create-grid-buy-credits'),
+    createGridError: document.getElementById('create-grid-error'),
+    createPadLabel: document.getElementById('create-pad-label'),
     createPadCanvas: document.getElementById('create-pad'),
     createComplexity: document.getElementById('create-complexity'),
     btnCreateClear: document.getElementById('btn-create-clear'),
@@ -671,11 +744,19 @@
     mineIntrusionBox: document.getElementById('mine-intrusion-box'),
     mineIntrusionText: document.getElementById('mine-intrusion-text'),
     mineDotsCount: document.getElementById('mine-dots-count'),
+    mineGridLabel: document.getElementById('mine-grid-label'),
     btnToggleMySeal: document.getElementById('btn-toggle-my-seal'),
     btnOpenReseal: document.getElementById('btn-open-reseal'),
     mineSealPreview: document.getElementById('mine-seal-preview'),
     mineSealHidden: document.getElementById('mine-seal-hidden'),
+    mineBigGridCta: document.getElementById('mine-biggrid-cta'),
+    btnMineUnlockBigGrid: document.getElementById('btn-mine-unlock-biggrid'),
+    mineBigGridError: document.getElementById('mine-biggrid-error'),
     resealDrawer: document.getElementById('reseal-drawer'),
+    resealNote: document.getElementById('reseal-note'),
+    resealGridToggle: document.getElementById('reseal-grid-toggle'),
+    btnResealGrid3: document.getElementById('btn-reseal-grid-3'),
+    btnResealGrid4: document.getElementById('btn-reseal-grid-4'),
     resealPadCanvas: document.getElementById('reseal-pad'),
     btnResealCancel: document.getElementById('btn-reseal-cancel'),
     btnResealSubmit: document.getElementById('btn-reseal-submit'),
@@ -691,24 +772,40 @@
     inspectActive: document.getElementById('inspect-active'),
     targetOwner: document.getElementById('target-owner'),
     targetFloors: document.getElementById('target-floors'),
+    targetGrid: document.getElementById('target-grid'),
     targetDots: document.getElementById('target-dots'),
     targetTier: document.getElementById('target-tier'),
     targetBounty: document.getElementById('target-bounty'),
     targetRaidsBadge: document.getElementById('target-raids-badge'),
+    targetIntelCopy: document.getElementById('target-intel-copy'),
+    turboCard: document.getElementById('turbo-card'),
+    turboStatusBadge: document.getElementById('turbo-status-badge'),
+    turboDesc: document.getElementById('turbo-desc'),
+    turboMeterWrap: document.getElementById('turbo-meter-wrap'),
+    turboProgressBar: document.getElementById('turbo-progress-bar'),
+    btnActivateTurbo: document.getElementById('btn-activate-turbo'),
+    btnTurboBuyCredits: document.getElementById('btn-turbo-buy-credits'),
+    turboError: document.getElementById('turbo-error'),
+    capPadLabel: document.getElementById('cap-pad-label'),
     capLockoutBadge: document.getElementById('cap-lockout-badge'),
     capPadCanvas: document.getElementById('cap-pad'),
     capFeedback: document.getElementById('cap-feedback'),
+    capPadHint: document.getElementById('cap-pad-hint'),
 
     inspectCapped: document.getElementById('inspect-capped'),
     monCrownBadge: document.getElementById('mon-crown-badge'),
     monOwner: document.getElementById('mon-owner'),
     monFloors: document.getElementById('mon-floors'),
     monCapper: document.getElementById('mon-capper'),
+    monPadLabel: document.getElementById('mon-pad-label'),
     monDots: document.getElementById('mon-dots'),
     monumentSealCanvas: document.getElementById('monument-seal-canvas'),
     uncapCard: document.getElementById('uncap-card'),
     uncapCostBadge: document.getElementById('uncap-cost-badge'),
     uncapNote: document.getElementById('uncap-note'),
+    uncapGridToggle: document.getElementById('uncap-grid-toggle'),
+    btnUncapGrid3: document.getElementById('btn-uncap-grid-3'),
+    btnUncapGrid4: document.getElementById('btn-uncap-grid-4'),
     uncapPadCanvas: document.getElementById('uncap-pad'),
     btnUncapClear: document.getElementById('btn-uncap-clear'),
     btnUncapSubmit: document.getElementById('btn-uncap-submit'),
@@ -759,9 +856,12 @@
         dom.createComplexity.className = 'badge muted';
         dom.btnCreateSubmit.disabled = true;
       } else {
-        const tier = pat.length <= 6 ? 'Swift (+24% spd)' : pat.length === 7 ? 'Standard (+6% spd)' : 'Fortress';
+        const isMega = createPad.gridSize === 4;
+        const tier = isMega
+          ? (pat.length <= 6 ? 'Mega Swift (+18%)' : pat.length <= 8 ? 'Mega Standard' : 'Mega Fortress')
+          : (pat.length <= 6 ? 'Swift (+24% spd)' : pat.length === 7 ? 'Standard (+6% spd)' : 'Fortress');
         dom.createComplexity.textContent = `${pat.length} dots • ${tier}`;
-        dom.createComplexity.className = pat.length <= 6 ? 'badge accent' : pat.length === 7 ? 'badge' : 'badge gold';
+        dom.createComplexity.className = pat.length <= 6 ? 'badge accent' : pat.length <= 7 ? 'badge' : 'badge gold';
         dom.btnCreateSubmit.disabled = false;
       }
     },
@@ -999,6 +1099,31 @@
         break;
       }
 
+      case 'cap_turbo_activated': {
+        const info = msg.data;
+        if (state.me && info.playerId === state.me.id) {
+          sfx.uncapShatter();
+          state.capTurboLocalUntil = Date.now() + (info.durationMs || 60000);
+          state.capLockouts.clear();
+          showBanner('⚡ 1-MINUTE CAP TURBO ACTIVE! 0s LOCKOUT!', 'info', 3400);
+        }
+        break;
+      }
+
+      case 'big_grid_unlocked': {
+        const info = msg.data;
+        if (info.plotIndex !== null && info.floors !== null) {
+          const alt = info.floors * state.pixelsPerFloor + 18;
+          spawnParticles(info.plotIndex * PLOT_SPACING, alt, '#a78bfa', 28);
+          spawnParticles(info.plotIndex * PLOT_SPACING, alt, '#fbbf24', 20);
+        }
+        if (state.me && info.playerId === state.me.id) {
+          sfx.capSuccess();
+          showBanner('4×4 MEGA GRID (16 DOTS) UNLOCKED PERMANENTLY!', 'gold', 3800);
+        }
+        break;
+      }
+
       case 'cap_failed': {
         const info = msg.data;
         state.failedSparks.set(info.towerId, { until: performance.now() + 900 });
@@ -1059,6 +1184,42 @@
           } else {
             dom.shopError.classList.add('hidden');
           }
+        } else if (msg.action === 'activate_turbo') {
+          if (msg.ok) {
+            dom.turboError.classList.add('hidden');
+            state.capTurboLocalUntil = Date.now() + (msg.durationMs || state.features.capTurboDurationMs || 60000);
+            state.capLockouts.clear();
+            updateSidePanel();
+          } else {
+            sfx.capFail();
+            dom.turboError.textContent = msg.error || 'Could not activate Cap Turbo.';
+            dom.turboError.classList.remove('hidden');
+          }
+        } else if (msg.action === 'unlock_big_grid') {
+          if (msg.ok) {
+            dom.createGridError.classList.add('hidden');
+            dom.mineBigGridError.classList.add('hidden');
+            state.createGridSize = 4;
+            createPad.setGridSize(4);
+            state.resealGridSize = 4;
+            resealPad.setGridSize(4);
+            state.uncapGridSize = 4;
+            uncapPad.setGridSize(4);
+            // If player already has an active tower, open the Re-Seal drawer ready in 4x4 mode!
+            if (getMyActiveTower()) {
+              state.resealOpen = true;
+              dom.resealDrawer.classList.remove('hidden');
+              resealPad.clear();
+            }
+            updateSidePanel();
+          } else {
+            sfx.capFail();
+            const errMsg = msg.error || 'Not enough Credits to unlock the 4×4 Mega Grid.';
+            dom.createGridError.textContent = errMsg;
+            dom.createGridError.classList.remove('hidden');
+            dom.mineBigGridError.textContent = errMsg;
+            dom.mineBigGridError.classList.remove('hidden');
+          }
         } else if (msg.action === 'purchase_credits') {
           state.purchaseBusy = false;
           if (msg.ok) {
@@ -1085,7 +1246,9 @@
         } else {
           sfx.capFail();
           capPad.flashFeedback('error');
-          if (msg.cooldownMs && msg.towerId) {
+          if (msg.turboActive || !msg.cooldownMs) {
+            if (msg.towerId) state.capLockouts.delete(msg.towerId);
+          } else if (msg.cooldownMs && msg.towerId) {
             state.capLockouts.set(msg.towerId, Date.now() + msg.cooldownMs);
           }
           dom.capFeedback.textContent = msg.error || 'Pattern mismatch! Try again after lockout.';
@@ -1107,9 +1270,16 @@
     if (Array.isArray(data.creditPacks)) {
       state.creditPacks = data.creditPacks;
     }
+    if (data.features && typeof data.features === 'object') {
+      state.features = { ...state.features, ...data.features };
+    }
     state.leaderboard = data.leaderboard || { tallestTowers: [], topCappers: [] };
     state.feed = data.feed || [];
-    if (data.me) state.me = data.me;
+    if (data.me) {
+      state.me = data.me;
+      const rem = Number(data.me.capTurboRemainingMs) || 0;
+      state.capTurboLocalUntil = rem > 0 ? Date.now() + rem : 0;
+    }
 
     dom.onlineCount.textContent = String(state.onlineCount);
     dom.creditsCount.textContent = String(state.me ? (state.me.credits || 0) : 0);
@@ -1185,11 +1355,42 @@
 
   function updateSidePanel() {
     const myTower = getMyActiveTower();
+    const hasBigGrid = Boolean(state.me && state.me.hasBigGrid);
+    const balance = state.me ? (state.me.credits || 0) : 0;
+    const bigGridCost = state.features.bigGridCost || 500;
 
     // --- MY TOWER TAB ---
     if (!myTower) {
       dom.mineCreate.classList.remove('hidden');
       dom.mineActive.classList.add('hidden');
+
+      if (!hasBigGrid && state.createGridSize === 4) {
+        state.createGridSize = 3;
+      }
+      createPad.setGridSize(state.createGridSize);
+
+      dom.btnCreateGrid3.classList.toggle('active', state.createGridSize === 3);
+      dom.btnCreateGrid4.classList.toggle('active', hasBigGrid && state.createGridSize === 4);
+      dom.btnCreateGrid4.classList.toggle('locked-upgrade', !hasBigGrid);
+
+      if (hasBigGrid) {
+        dom.btnCreateGrid4.textContent = '4×4 (16 Dots) ★';
+        dom.createGridBadge.textContent = state.createGridSize === 4 ? '4×4 MEGA UNLOCKED' : '3×3 Standard';
+        dom.createGridBadge.className = state.createGridSize === 4 ? 'badge gold' : 'badge muted';
+        dom.createGridHint.innerHTML = state.createGridSize === 4
+          ? 'Drawing on the <strong>4×4 Mega Grid (16 dots)</strong> — vastly harder to crack (+150 CR bounty).'
+          : 'You own the <strong>4×4 Mega Grid</strong>! Tap <strong>4×4 (16 Dots)</strong> anytime.';
+        dom.btnCreateGridBuyCredits.classList.add('hidden');
+      } else {
+        dom.btnCreateGrid4.textContent = `4×4 (16 Dots) • ${bigGridCost} CR`;
+        dom.createGridBadge.textContent = '3×3 Standard';
+        dom.createGridBadge.className = 'badge muted';
+        dom.createGridHint.innerHTML = balance >= bigGridCost
+          ? `Tap <strong>4×4 (${bigGridCost} CR)</strong> to permanently expand your passcode grid to 16 dots!`
+          : `Unlock the <strong>4×4 Mega Grid (16 dots)</strong> permanently for <strong>${bigGridCost} CR</strong> (need ${bigGridCost - balance} more CR).`;
+        dom.btnCreateGridBuyCredits.classList.toggle('hidden', balance >= bigGridCost);
+      }
+      dom.createPadLabel.textContent = state.createGridSize === 4 ? 'Draw Your 16-Dot Mega Seal' : 'Draw Your 9-Dot Seal';
 
       // Show quick-uncap buttons for any of the player's capped towers
       const myCapped = state.me
@@ -1217,6 +1418,7 @@
       dom.mineCreate.classList.add('hidden');
       dom.mineActive.classList.remove('hidden');
 
+      const myGrid = myTower.gridSize === 4 ? 4 : 3;
       dom.mineFloors.textContent = String(myTower.floors);
       const activeSorted = state.towers
         .filter((t) => t.status === 'active')
@@ -1230,6 +1432,7 @@
       dom.boostSub.textContent = isTouch ? 'Tap to build • +6 CR per floor' : 'Spacebar • +6 CR per floor';
 
       dom.mineDotsCount.textContent = String(myTower.patternLength);
+      dom.mineGridLabel.textContent = myGrid === 4 ? '4×4 MEGA' : '3×3';
       dom.mineFailedRaids.textContent = String(myTower.failedAttempts || 0);
       dom.mineMyCaps.textContent = String(state.me ? state.me.capsCount : 0);
       dom.mineCapScore.textContent = String(state.me ? state.me.capScore : 0);
@@ -1240,8 +1443,28 @@
       dom.mineSealHidden.classList.toggle('hidden', !state.hideMySeal);
       dom.btnToggleMySeal.textContent = state.hideMySeal ? 'Show' : 'Hide';
       if (!state.hideMySeal && myTower.pattern) {
-        renderPatternStatic(dom.mineSealPreview, myTower.pattern, myTower.color, true);
+        renderPatternStatic(dom.mineSealPreview, myTower.pattern, myTower.color, true, myGrid);
       }
+
+      // Show 500 CR 4x4 Mega Grid upgrade banner if not unlocked yet
+      if (!hasBigGrid) {
+        dom.mineBigGridCta.classList.remove('hidden');
+        dom.btnMineUnlockBigGrid.textContent = balance >= bigGridCost
+          ? `Unlock • ${bigGridCost} CR`
+          : `Need ${bigGridCost - balance} CR`;
+      } else {
+        dom.mineBigGridCta.classList.add('hidden');
+      }
+
+      // Re-Seal grid switcher (only shown once 4x4 is unlocked)
+      dom.resealGridToggle.classList.toggle('hidden', !hasBigGrid);
+      if (!hasBigGrid && state.resealGridSize === 4) state.resealGridSize = 3;
+      dom.btnResealGrid3.classList.toggle('active', state.resealGridSize === 3);
+      dom.btnResealGrid4.classList.toggle('active', state.resealGridSize === 4);
+      dom.resealNote.innerHTML = state.resealGridSize === 4
+        ? 'Draw a new secret <strong>6–16 dot (4×4)</strong> seal to upgrade your lock.'
+        : 'Draw a new secret <strong>6–9 dot (3×3)</strong> seal to rotate your passcode.';
+      resealPad.setGridSize(state.resealGridSize);
 
       if (Date.now() < state.intrusionUntil && state.intrusionMsg) {
         dom.mineIntrusionBox.classList.remove('hidden');
@@ -1262,28 +1485,41 @@
       dom.inspectActive.classList.remove('hidden');
       dom.inspectCapped.classList.add('hidden');
 
+      const tGrid = target.gridSize === 4 ? 4 : 3;
+      const gridBonus = tGrid === 4 ? (state.features.bigGridBountyBonus || 150) : 0;
       dom.targetOwner.textContent = target.ownerName;
       dom.targetOwner.style.color = target.color;
       dom.targetFloors.textContent = String(target.floors);
+      dom.targetGrid.textContent = tGrid === 4 ? '4×4 Mega (16 Dots)' : '3×3 (9 Dots)';
+      dom.targetGrid.className = tGrid === 4 ? 'badge gold' : 'badge accent';
       dom.targetDots.textContent = `${target.patternLength}-dot Seal`;
       dom.targetTier.textContent = target.complexityTier;
-      dom.targetBounty.textContent = `Bounty: +${50 + target.floors * 15 + (target.patternLength - 5) * 20} pts`;
+      dom.targetBounty.textContent = `Bounty: +${50 + target.floors * 15 + (target.patternLength - 5) * 20 + gridBonus} CR`;
       dom.targetRaidsBadge.textContent = `${target.failedAttempts || 0} failed raid${target.failedAttempts === 1 ? '' : 's'}`;
-      if (target.lockoutRemainingMs > 0) {
+      dom.targetIntelCopy.innerHTML = tGrid === 4
+        ? 'This tower uses a <strong>4×4 (16-dot) Mega Seal</strong> and never flashes. Enter the exact stroke order below to <strong>CAP</strong> it anytime.'
+        : 'This tower\'s 9-dot passcode is <strong>completely hidden</strong> and never flashes. Enter the exact stroke order below to <strong>CAP</strong> it anytime.';
+      dom.capPadLabel.textContent = tGrid === 4
+        ? 'Trace 4×4 Seal (6+ dots)'
+        : 'Trace Exact Order (6+ dots)';
+
+      if (target.lockoutRemainingMs > 0 && Date.now() >= state.capTurboLocalUntil) {
         const serverExpiry = Date.now() + target.lockoutRemainingMs;
         const cur = state.capLockouts.get(target.id) || 0;
         if (serverExpiry > cur) state.capLockouts.set(target.id, serverExpiry);
       }
-      capPad.draw();
+      capPad.setGridSize(tGrid);
     } else {
       dom.inspectEmpty.classList.add('hidden');
       dom.inspectActive.classList.add('hidden');
       dom.inspectCapped.classList.remove('hidden');
 
+      const tGrid = target.gridSize === 4 ? 4 : 3;
       dom.monOwner.textContent = target.ownerName;
       dom.monOwner.style.color = target.color;
       dom.monFloors.textContent = String(target.floors);
       dom.monCapper.textContent = target.cappedByName || 'Unknown';
+      dom.monPadLabel.textContent = tGrid === 4 ? 'Cracked 16-Dot Pattern (4×4)' : 'Cracked 9-Dot Pattern';
       dom.monDots.textContent = `${target.patternLength} dots`;
       const isMyMonument = Boolean(state.me && target.ownerId === state.me.id);
       dom.monCrownBadge.textContent = isMyMonument ? 'YOUR CAPPED TOWER' : 'CAPPED MONUMENT';
@@ -1291,10 +1527,17 @@
       if (isMyMonument) {
         dom.uncapCard.classList.remove('hidden');
         dom.uncapCostBadge.textContent = `${target.uncapCost} CR`;
+        dom.uncapGridToggle.classList.toggle('hidden', !hasBigGrid);
+        if (!hasBigGrid && state.uncapGridSize === 4) state.uncapGridSize = 3;
+        dom.btnUncapGrid3.classList.toggle('active', state.uncapGridSize === 3);
+        dom.btnUncapGrid4.classList.toggle('active', state.uncapGridSize === 4);
+        uncapPad.setGridSize(state.uncapGridSize);
+
         const hasOtherActive = Boolean(getMyActiveTower());
+        const gridDesc = state.uncapGridSize === 4 ? '6–16 dot (4×4)' : '6–9 dot';
         dom.uncapNote.innerHTML = hasOtherActive
-          ? 'Shatter this cap with a fresh <strong>6–9 dot seal</strong> (retires your current active tower).'
-          : 'Shatter this cap and resume climbing from <strong>' + target.floors + 'F</strong> with a fresh <strong>6–9 dot seal</strong>.';
+          ? `Shatter this cap with a fresh <strong>${gridDesc} seal</strong> (retires your current active tower).`
+          : `Shatter this cap and resume climbing from <strong>${target.floors}F</strong> with a fresh <strong>${gridDesc} seal</strong>.`;
         updateUncapButtonState();
         uncapPad.draw();
       } else {
@@ -1302,7 +1545,7 @@
       }
 
       if (target.pattern) {
-        renderPatternStatic(dom.monumentSealCanvas, target.pattern, '#fbbf24', true);
+        renderPatternStatic(dom.monumentSealCanvas, target.pattern, '#fbbf24', true, tGrid);
       }
     }
   }
@@ -2273,8 +2516,9 @@
         ctx.fillText(isMine ? `${tower.ownerName} ★` : tower.ownerName, sx, groundY + 34);
 
         ctx.font = '600 9.5px Inter, sans-serif';
-        ctx.fillStyle = isCapped ? '#fbbf24' : 'rgba(148, 163, 184, 0.72)';
-        ctx.fillText(isCapped ? `CAPPED BY ${tower.cappedByName}` : `${tower.patternLength}-dot seal`, sx, groundY + 48);
+        ctx.fillStyle = isCapped ? '#fbbf24' : (tower.gridSize === 4 ? '#c4b5fd' : 'rgba(148, 163, 184, 0.72)');
+        const gridSuffix = tower.gridSize === 4 ? ' 4×4' : '';
+        ctx.fillText(isCapped ? `CAPPED BY ${tower.cappedByName}` : `${tower.patternLength}-dot${gridSuffix} seal`, sx, groundY + 48);
       }
     }
 
@@ -2335,19 +2579,57 @@
       }
     }
 
-    // 2. Update Inspect / Cap 15s Security Lockout
+    // 2. Update Inspect / Cap 6s Security Lockout & 1-Minute Cap Turbo
     const target = state.selectedTowerId ? state.towerMap.get(state.selectedTowerId) : null;
     if (target && target.status === 'active' && state.activeTab === 'inspect') {
-      const lockUntil = state.capLockouts.get(target.id) || 0;
-      const lockRem = lockUntil - Date.now();
-      if (lockRem > 0) {
-        dom.capLockoutBadge.textContent = `Locked ${(lockRem / 1000).toFixed(1)}s`;
-        dom.capLockoutBadge.className = 'badge danger';
-        capPad.setDisabled(true);
+      const now = Date.now();
+      const turboRem = Math.max(0, state.capTurboLocalUntil - now);
+      const turboActive = turboRem > 0;
+      const turboCost = state.features.capTurboCost || 120;
+      const turboDur = state.features.capTurboDurationMs || 60000;
+      const balance = state.me ? (state.me.credits || 0) : 0;
+
+      dom.turboCard.classList.toggle('active', turboActive);
+      if (turboActive) {
+        dom.turboStatusBadge.textContent = `${(turboRem / 1000).toFixed(1)}s LEFT`;
+        dom.turboStatusBadge.className = 'badge accent';
+        dom.turboDesc.innerHTML = '<strong>0s Lockout Active</strong> — rapid-fire pattern retries with zero wait!';
+        dom.turboMeterWrap.classList.remove('hidden');
+        dom.turboProgressBar.style.width = `${Math.min(100, (turboRem / turboDur) * 100).toFixed(1)}%`;
+        dom.btnActivateTurbo.classList.add('hidden');
+        dom.btnTurboBuyCredits.classList.add('hidden');
       } else {
-        dom.capLockoutBadge.textContent = 'Ready to CAP';
+        dom.turboStatusBadge.textContent = `${turboCost} CR`;
+        dom.turboStatusBadge.className = 'badge gold';
+        dom.turboDesc.innerHTML = 'Skip the <strong>6s lockout timer</strong> for <strong>60 seconds</strong> of instant pattern retries.';
+        dom.turboMeterWrap.classList.add('hidden');
+        dom.btnActivateTurbo.classList.remove('hidden');
+        const canAfford = balance >= turboCost;
+        dom.btnActivateTurbo.textContent = canAfford
+          ? `⚡ Activate 1-Min Turbo (${turboCost} CR)`
+          : `Need ${turboCost - balance} More CR`;
+        dom.btnActivateTurbo.disabled = !canAfford;
+        dom.btnTurboBuyCredits.classList.toggle('hidden', canAfford);
+      }
+
+      if (turboActive) {
+        dom.capLockoutBadge.textContent = `⚡ TURBO ${(turboRem / 1000).toFixed(1)}s`;
         dom.capLockoutBadge.className = 'badge accent';
+        dom.capPadHint.innerHTML = '<strong>⚡ TURBO ON:</strong> Release after 6+ dots — <strong>0s lockout</strong>!';
         if (capPad.disabled) capPad.setDisabled(false);
+      } else {
+        dom.capPadHint.innerHTML = 'Release after 6+ dots to fire. Miss = <strong>6s security lockout</strong>.';
+        const lockUntil = state.capLockouts.get(target.id) || 0;
+        const lockRem = lockUntil - now;
+        if (lockRem > 0) {
+          dom.capLockoutBadge.textContent = `Locked ${(lockRem / 1000).toFixed(1)}s`;
+          dom.capLockoutBadge.className = 'badge danger';
+          capPad.setDisabled(true);
+        } else {
+          dom.capLockoutBadge.textContent = 'Ready to CAP';
+          dom.capLockoutBadge.className = 'badge accent';
+          if (capPad.disabled) capPad.setDisabled(false);
+        }
       }
     }
   }
@@ -2502,8 +2784,81 @@
   dom.btnCreateClear.addEventListener('click', () => createPad.clear());
   dom.btnCreateSubmit.addEventListener('click', () => {
     if (createPad.pattern.length < MIN_DOTS) return;
-    sendWS({ type: 'create_tower', pattern: createPad.pattern });
+    sendWS({ type: 'create_tower', pattern: createPad.pattern, gridSize: state.createGridSize });
   });
+
+  // 3x3 / 4x4 Grid Size Switcher & 500 CR Mega Grid Unlock
+  dom.btnCreateGrid3.addEventListener('click', () => {
+    dom.createGridError.classList.add('hidden');
+    state.createGridSize = 3;
+    createPad.setGridSize(3);
+    updateSidePanel();
+  });
+
+  dom.btnCreateGrid4.addEventListener('click', () => {
+    dom.createGridError.classList.add('hidden');
+    if (state.me && state.me.hasBigGrid) {
+      state.createGridSize = 4;
+      createPad.setGridSize(4);
+      updateSidePanel();
+    } else {
+      const cost = state.features.bigGridCost || 500;
+      const bal = state.me ? (state.me.credits || 0) : 0;
+      if (bal < cost) {
+        dom.createGridError.textContent = `Need ${cost - bal} more CR to unlock the 4×4 Mega Grid (${cost} CR).`;
+        dom.createGridError.classList.remove('hidden');
+        openCreditsStore();
+        return;
+      }
+      sendWS({ type: 'unlock_big_grid' });
+    }
+  });
+
+  dom.btnCreateGridBuyCredits.addEventListener('click', openCreditsStore);
+
+  dom.btnMineUnlockBigGrid.addEventListener('click', () => {
+    dom.mineBigGridError.classList.add('hidden');
+    const cost = state.features.bigGridCost || 500;
+    const bal = state.me ? (state.me.credits || 0) : 0;
+    if (bal < cost) {
+      openCreditsStore();
+      return;
+    }
+    sendWS({ type: 'unlock_big_grid' });
+  });
+
+  dom.btnResealGrid3.addEventListener('click', () => {
+    state.resealGridSize = 3;
+    resealPad.setGridSize(3);
+    updateSidePanel();
+  });
+
+  dom.btnResealGrid4.addEventListener('click', () => {
+    if (!state.me || !state.me.hasBigGrid) return;
+    state.resealGridSize = 4;
+    resealPad.setGridSize(4);
+    updateSidePanel();
+  });
+
+  dom.btnUncapGrid3.addEventListener('click', () => {
+    state.uncapGridSize = 3;
+    uncapPad.setGridSize(3);
+    updateSidePanel();
+  });
+
+  dom.btnUncapGrid4.addEventListener('click', () => {
+    if (!state.me || !state.me.hasBigGrid) return;
+    state.uncapGridSize = 4;
+    uncapPad.setGridSize(4);
+    updateSidePanel();
+  });
+
+  // 1-Minute Cap Turbo (0s Lockout)
+  dom.btnActivateTurbo.addEventListener('click', () => {
+    dom.turboError.classList.add('hidden');
+    sendWS({ type: 'activate_turbo' });
+  });
+  dom.btnTurboBuyCredits.addEventListener('click', openCreditsStore);
 
   dom.btnBoost.addEventListener('click', () => {
     sendWS({ type: 'boost' });
@@ -2518,8 +2873,11 @@
     state.resealOpen = !state.resealOpen;
     dom.resealDrawer.classList.toggle('hidden', !state.resealOpen);
     if (state.resealOpen) {
+      const mt = getMyActiveTower();
+      state.resealGridSize = mt && mt.gridSize === 4 ? 4 : (state.me && state.me.hasBigGrid ? state.resealGridSize : 3);
+      resealPad.setGridSize(state.resealGridSize);
       resealPad.clear();
-      resealPad.draw();
+      updateSidePanel();
     }
   });
 
@@ -2530,7 +2888,7 @@
 
   dom.btnResealSubmit.addEventListener('click', () => {
     if (resealPad.pattern.length < MIN_DOTS) return;
-    sendWS({ type: 'reseal', pattern: resealPad.pattern });
+    sendWS({ type: 'reseal', pattern: resealPad.pattern, gridSize: state.resealGridSize });
   });
 
   dom.btnUncapClear.addEventListener('click', () => uncapPad.clear());
@@ -2540,6 +2898,7 @@
       type: 'uncap_tower',
       towerId: state.selectedTowerId,
       pattern: uncapPad.pattern,
+      gridSize: state.uncapGridSize,
     });
   });
 

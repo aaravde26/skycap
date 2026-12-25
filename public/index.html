@@ -103,12 +103,26 @@
 
             <div class="section-intro">
               <h2>Raise a New Tower</h2>
-              <p>Draw a secret <strong>6–9 dot seal</strong>. Your pattern <strong>never flashes publicly</strong>—only someone who knows the exact stroke order can cap you.</p>
+              <p>Draw a secret <strong>6+ dot seal</strong>. Your pattern <strong>never flashes publicly</strong>—only someone who knows the exact stroke order can cap you.</p>
+            </div>
+
+            <div class="grid-upgrade-card">
+              <div class="pad-header">
+                <span class="pad-label">Pattern Grid Size</span>
+                <span id="create-grid-badge" class="badge muted">3×3 Standard</span>
+              </div>
+              <div class="grid-toggle-row">
+                <button id="btn-create-grid-3" type="button" class="grid-opt-btn active">3×3 (9 Dots)</button>
+                <button id="btn-create-grid-4" type="button" class="grid-opt-btn">4×4 (16 Dots) • 500 CR</button>
+              </div>
+              <div id="create-grid-hint" class="small-note">Unlock the <strong>4×4 Mega Grid</strong> permanently for <strong>500 CR</strong> for vastly harder seals &amp; +150 CR bounty.</div>
+              <button id="btn-create-grid-buy-credits" class="mini-link-btn hidden" type="button">Need 500 CR? Purchase Credits &rarr;</button>
+              <div id="create-grid-error" class="form-msg error hidden"></div>
             </div>
 
             <div class="pad-card">
               <div class="pad-header">
-                <span class="pad-label">Draw Your 9-Dot Seal</span>
+                <span id="create-pad-label" class="pad-label">Draw Your 9-Dot Seal</span>
                 <span id="create-complexity" class="badge muted">Connect 6+ dots</span>
               </div>
               <canvas id="create-pad" class="pattern-pad" width="260" height="260"></canvas>
@@ -161,7 +175,7 @@
 
             <div class="seal-manage-card">
               <div class="pad-header">
-                <span class="pad-label">Your Secret Seal (<span id="mine-dots-count">0</span> dots)</span>
+                <span class="pad-label">Your Secret Seal (<span id="mine-dots-count">0</span> dots • <span id="mine-grid-label">3×3</span>)</span>
                 <div class="inline-btns">
                   <button id="btn-toggle-my-seal" class="mini-btn">Hide</button>
                   <button id="btn-open-reseal" class="mini-btn warn">Re-Seal</button>
@@ -173,9 +187,22 @@
                 <div id="mine-seal-hidden" class="seal-hidden-mask hidden">Seal hidden from screen</div>
               </div>
 
+              <div id="mine-biggrid-cta" class="biggrid-inline-cta hidden">
+                <div class="biggrid-inline-copy">
+                  <strong>Expand to 4×4 (16-Dot) Grid</strong>
+                  <span>Permanent unlock &bull; Upgrade your lock anytime</span>
+                </div>
+                <button id="btn-mine-unlock-biggrid" type="button" class="btn gold-btn compact-btn">Unlock • 500 CR</button>
+              </div>
+              <div id="mine-biggrid-error" class="form-msg error hidden"></div>
+
               <!-- Inline Re-Seal Pad -->
               <div id="reseal-drawer" class="reseal-drawer hidden">
-                <p class="small-note">Draw a new secret 6–9 dot seal to rotate your tower's passcode.</p>
+                <p id="reseal-note" class="small-note">Draw a new secret 6+ dot seal to rotate your tower's passcode.</p>
+                <div id="reseal-grid-toggle" class="grid-toggle-row compact hidden">
+                  <button id="btn-reseal-grid-3" type="button" class="grid-opt-btn active">3×3 (9 Dots)</button>
+                  <button id="btn-reseal-grid-4" type="button" class="grid-opt-btn">4×4 (16 Dots)</button>
+                </div>
                 <canvas id="reseal-pad" class="pattern-pad compact" width="220" height="220"></canvas>
                 <div class="pad-actions">
                   <button id="btn-reseal-cancel" class="btn secondary">Cancel</button>
@@ -225,10 +252,28 @@
                 <div class="hero-height small"><span id="target-floors">14</span><span class="unit">F</span></div>
               </div>
               <div class="rival-meta">
-                <span id="target-dots" class="badge">5-dot Seal</span>
+                <span id="target-grid" class="badge accent">3×3 Grid</span>
+                <span id="target-dots" class="badge">6-dot Seal</span>
                 <span id="target-tier" class="badge muted">Standard</span>
                 <span id="target-bounty" class="badge gold">Bounty: +165 pts</span>
               </div>
+            </div>
+
+            <!-- 1-Minute Cap Turbo Card (Bypass 6s Lockout Timer) -->
+            <div id="turbo-card" class="turbo-card">
+              <div class="pad-header">
+                <span class="pad-label">&#9889; Cap Turbo (1 Min)</span>
+                <span id="turbo-status-badge" class="badge gold">120 CR</span>
+              </div>
+              <p id="turbo-desc" class="small-note">
+                Skip the <strong>6s lockout timer</strong> for <strong>60 seconds</strong> of instant pattern retries.
+              </p>
+              <div id="turbo-meter-wrap" class="turbo-meter-wrap hidden">
+                <div class="progress-track turbo-track"><div id="turbo-progress-bar" class="progress-fill turbo-fill"></div></div>
+              </div>
+              <button id="btn-activate-turbo" type="button" class="btn turbo-btn">&#9889; Activate 1-Min Turbo (120 CR)</button>
+              <button id="btn-turbo-buy-credits" class="mini-link-btn hidden" type="button">Need more Credits? Purchase Credits &rarr;</button>
+              <div id="turbo-error" class="form-msg error hidden"></div>
             </div>
 
             <!-- Secret Seal Intel Card -->
@@ -237,7 +282,7 @@
                 <span class="pad-label">Sealed Lock</span>
                 <span id="target-raids-badge" class="badge muted">0 failed raids</span>
               </div>
-              <p class="intel-copy">
+              <p id="target-intel-copy" class="intel-copy">
                 This tower's 9-dot passcode is <strong>completely hidden</strong> and never flashes. Enter the exact stroke order below to <strong>CAP</strong> it anytime.
               </p>
             </div>
@@ -245,12 +290,12 @@
             <!-- Cap Attempt Pad -->
             <div class="pad-card cap-pad-card">
               <div class="pad-header">
-                <span class="pad-label">Trace Exact Order (6+ dots)</span>
+                <span id="cap-pad-label" class="pad-label">Trace Exact Order (6+ dots)</span>
                 <span id="cap-lockout-badge" class="badge accent">Ready</span>
               </div>
               <canvas id="cap-pad" class="pattern-pad" width="250" height="250"></canvas>
               <div id="cap-feedback" class="form-msg hidden"></div>
-              <p class="small-note center">Release after 6+ dots to fire. Miss = <strong>6s security lockout</strong>.</p>
+              <p id="cap-pad-hint" class="small-note center">Release after 6+ dots to fire. Miss = <strong>6s security lockout</strong>.</p>
             </div>
           </div>
 
@@ -271,7 +316,11 @@
                 <span class="pad-label">Pay Credits to Uncap</span>
                 <span id="uncap-cost-badge" class="badge gold">200 CR</span>
               </div>
-              <p id="uncap-note" class="small-note">Shatter this cap and resume climbing with a fresh <strong>6–9 dot seal</strong>.</p>
+              <p id="uncap-note" class="small-note">Shatter this cap and resume climbing with a fresh <strong>6+ dot seal</strong>.</p>
+              <div id="uncap-grid-toggle" class="grid-toggle-row compact hidden">
+                <button id="btn-uncap-grid-3" type="button" class="grid-opt-btn active">3×3 (9 Dots)</button>
+                <button id="btn-uncap-grid-4" type="button" class="grid-opt-btn">4×4 (16 Dots)</button>
+              </div>
               <canvas id="uncap-pad" class="pattern-pad compact" width="220" height="220"></canvas>
               <div class="pad-actions">
                 <button id="btn-uncap-clear" class="btn secondary">Clear</button>
@@ -283,7 +332,7 @@
 
             <div class="pad-card">
               <div class="pad-header">
-                <span class="pad-label">Cracked 9-Dot Pattern</span>
+                <span id="mon-pad-label" class="pad-label">Cracked 9-Dot Pattern</span>
                 <span id="mon-dots" class="badge gold">6 dots</span>
               </div>
               <div class="seal-preview-wrap">
@@ -360,7 +409,7 @@
       <div class="lb-head">
         <div>
           <h2>Purchase Credits</h2>
-          <p class="small-note">Spend Credits to <strong>uncap towers</strong> &amp; unlock <strong>fancy tower tops</strong>.</p>
+          <p class="small-note">Spend Credits to <strong>uncap towers</strong>, unlock the <strong>4×4 Mega Grid</strong>, activate <strong>Cap Turbo</strong> &amp; buy <strong>tower tops</strong>.</p>
         </div>
         <button id="btn-credits-close" class="mini-btn">Close</button>
       </div>

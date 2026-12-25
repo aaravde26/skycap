@@ -1655,6 +1655,153 @@ html, body {
   display: none !important;
 }
 
+/* Cap Turbo & 4x4 Mega Grid Upgrades */
+.turbo-card,
+.grid-upgrade-card {
+  background: var(--bg-card);
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  border-radius: var(--radius);
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.turbo-card {
+  border-color: rgba(34, 211, 238, 0.42);
+  background: linear-gradient(135deg, rgba(14, 30, 58, 0.92), rgba(17, 24, 48, 0.88));
+}
+
+.turbo-card.active {
+  border-color: #22d3ee;
+  box-shadow: 0 0 18px rgba(34, 211, 238, 0.28);
+  background: linear-gradient(135deg, rgba(8, 47, 73, 0.92), rgba(30, 27, 75, 0.88));
+}
+
+.turbo-btn {
+  width: 100%;
+  background: linear-gradient(135deg, #06b6d4, #3b82f6);
+  color: #ffffff;
+  box-shadow: 0 4px 16px rgba(6, 182, 212, 0.28);
+}
+
+.turbo-btn:hover:not(:disabled) {
+  filter: brightness(1.1);
+  transform: translateY(-1px);
+}
+
+.turbo-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.turbo-meter-wrap {
+  margin-top: 2px;
+}
+
+.turbo-track {
+  height: 7px;
+  background: rgba(15, 23, 42, 0.9);
+}
+
+.turbo-fill {
+  background: linear-gradient(90deg, #22d3ee, #fbbf24);
+  transition: width 0.1s linear;
+}
+
+.grid-upgrade-card {
+  border-color: rgba(167, 139, 250, 0.38);
+  background: linear-gradient(135deg, rgba(30, 27, 75, 0.62), rgba(15, 23, 42, 0.88));
+}
+
+.grid-toggle-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.grid-toggle-row.compact {
+  margin-bottom: 6px;
+}
+
+.grid-opt-btn {
+  padding: 8px 9px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: rgba(15, 23, 42, 0.85);
+  color: var(--text-dim);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s;
+  text-align: center;
+}
+
+.grid-opt-btn:hover:not(:disabled) {
+  border-color: rgba(167, 139, 250, 0.7);
+  color: var(--text);
+}
+
+.grid-opt-btn.active {
+  background: rgba(99, 102, 241, 0.26);
+  border-color: #a78bfa;
+  color: #f8fafc;
+  box-shadow: 0 0 12px rgba(167, 139, 250, 0.22);
+}
+
+.grid-opt-btn.locked-upgrade {
+  border-color: rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+  background: rgba(251, 191, 36, 0.1);
+}
+
+.grid-opt-btn.locked-upgrade:hover {
+  background: rgba(251, 191, 36, 0.2);
+  border-color: var(--gold);
+}
+
+.biggrid-inline-cta {
+  margin-top: 10px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(251, 191, 36, 0.38);
+  background: linear-gradient(135deg, rgba(251, 191, 36, 0.1), rgba(99, 102, 241, 0.12));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.biggrid-inline-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.biggrid-inline-copy strong {
+  font-size: 12px;
+  color: #fde68a;
+}
+
+.compact-btn {
+  flex: 0 0 auto;
+  padding: 7px 11px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.feed-item.turbo {
+  border-left-color: #22d3ee;
+  color: #a5f3fc;
+}
+
+.feed-item.upgrade {
+  border-left-color: #a78bfa;
+  color: #ddd6fe;
+}
+
 /* Responsive */
 @media (max-width: 900px) {
   .workspace {
