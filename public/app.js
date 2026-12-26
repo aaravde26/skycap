@@ -628,6 +628,8 @@
     serverOffsetMs: 0,
 
     onlineCount: 0,
+    knownBuildVersion: null,
+    reloadScheduled: false,
     towers: [],
     towerMap: new Map(),
     towerTops: [],
@@ -1016,6 +1018,11 @@
         break;
       }
 
+      case 'force_reload': {
+        scheduleClientReload(msg.buildVersion || 'refresh', msg.reason || 'SKYCAP UPDATED — Refreshing...');
+        break;
+      }
+
       case 'seal_flash': {
         const flash = msg.data;
         const localNow = performance.now();
@@ -1259,8 +1266,33 @@
     }
   }
 
+  function scheduleClientReload(nextVersion, reason) {
+    if (state.reloadScheduled) return;
+    const guardKey = 'skycap_last_reload_ver';
+    try {
+      const prev = sessionStorage.getItem(guardKey);
+      if (prev && prev === String(nextVersion)) return;
+      sessionStorage.setItem(guardKey, String(nextVersion));
+    } catch {
+      // Ignore storage restrictions
+    }
+    state.reloadScheduled = true;
+    showBanner(reason || 'SKYCAP UPDATED — Refreshing...', 'info', 3000);
+    setTimeout(() => {
+      location.reload();
+    }, 850);
+  }
+
   function applySnapshot(data) {
     if (!data) return;
+    if (data.buildVersion) {
+      if (!state.knownBuildVersion) {
+        state.knownBuildVersion = data.buildVersion;
+      } else if (state.knownBuildVersion !== data.buildVersion) {
+        scheduleClientReload(data.buildVersion, 'NEW SKYCAP UPDATE LIVE — Refreshing...');
+        return;
+      }
+    }
     state.onlineCount = data.onlineCount || 0;
     state.towers = data.towers || [];
     state.towerMap = new Map(state.towers.map((t) => [t.id, t]));

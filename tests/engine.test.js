@@ -247,6 +247,22 @@ async function runTests() {
     assert.strictEqual(creditAck.quantity, 2);
     assert.strictEqual(creditAck.creditsAdded, 500);
 
+    // Verify buildVersion cache-busting & live force_reload broadcast to all connected players
+    const healthRes = await fetch(`http://127.0.0.1:${port}/health`);
+    const healthJson = await healthRes.json();
+    assert.ok(healthJson.buildVersion && healthJson.buildVersion.length >= 8);
+    const htmlRes = await fetch(`http://127.0.0.1:${port}/`);
+    const htmlText = await htmlRes.text();
+    assert.ok(htmlText.includes(`/app.js?v=${healthJson.buildVersion}`), 'index.html should cache-bust app.js');
+
+    app.forceReloadAll('Test update refresh');
+    const reloadA = await waitForMsg(inboxA, (m) => m.type === 'force_reload');
+    const reloadB = await waitForMsg(inboxB, (m) => m.type === 'force_reload');
+    assert.strictEqual(reloadA.reason, 'Test update refresh');
+    assert.strictEqual(reloadB.reason, 'Test update refresh');
+    // Towers & Credits remain 100% untouched!
+    assert.strictEqual(app.engine.towers.size, 1);
+
     wsA.close();
     wsB.close();
   } finally {

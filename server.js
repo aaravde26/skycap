@@ -3,10 +3,27 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { WSServer, OPEN } = require('./ws-server');
 const { GameEngine } = require('./game-engine');
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
+
+function computeBuildVersion() {
+  const hash = crypto.createHash('sha256');
+  const files = ['index.html', 'style.css', 'app.js', 'billing.js'];
+  for (const f of files) {
+    try {
+      hash.update(fs.readFileSync(path.join(PUBLIC_DIR, f)));
+    } catch {
+      // Ignore missing optional file
+    }
+  }
+  if (process.env.FORCE_RELOAD_REV) {
+    hash.update(String(process.env.FORCE_RELOAD_REV));
+  }
+  return hash.digest('hex').slice(0, 12);
+}
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -25,25 +42,61 @@ function createAppServer(options = {}) {
     options.dataFile !== undefined
       ? options.dataFile
       : path.join(__dirname, 'data', 'world.json');
+  let buildVersion = options.buildVersion || computeBuildVersion();
+  const adminKey =
+    options.adminKey !== undefined
+      ? options.adminKey
+      : (process.env.ADMIN_KEY || '').trim();
 
   const engine = new GameEngine({
     dataFile,
   });
 
+  let wss;
+
+  function forceReloadAll(reason = 'SKYCAP updated — refreshing...') {
+    buildVersion = `${buildVersion.split('-')[0]}-${Date.now().toString(36)}`;
+    if (wss) {
+      wss.broadcast({
+        type: 'force_reload',
+        buildVersion,
+        reason,
+      });
+    }
+    return buildVersion;
+  }
+
   const httpServer = http.createServer((req, res) => {
     const urlPath = (req.url || '/').split('?')[0];
 
     if (urlPath === '/health') {
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+      });
       res.end(
         JSON.stringify({
           ok: true,
           online: engine.onlinePlayerIds.size,
           towers: engine.towers.size,
           storage: engine.getStorageMode(),
+          buildVersion,
           uptime: process.uptime(),
         })
       );
+      return;
+    }
+
+    if (urlPath === '/admin/refresh' && req.method === 'POST') {
+      const auth = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
+      if (!adminKey || auth !== adminKey) {
+        res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: 'Forbidden' }));
+        return;
+      }
+      const nextVer = forceReloadAll('Server refreshed — reloading latest SKYCAP...');
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: true, buildVersion: nextVer, notified: wss ? wss.clients.size : 0 }));
       return;
     }
 
@@ -69,16 +122,44 @@ function createAppServer(options = {}) {
         return;
       }
       const ext = path.extname(fullPath).toLowerCase();
+      if (relPath === 'index.html') {
+        fs.readFile(fullPath, 'utf8', (readErr, html) => {
+          if (readErr) {
+            res.writeHead(500, { 'Content-Type': 'text/plain' });
+            res.end('Internal Error');
+            return;
+          }
+          const busted = html
+            .replace(/href="\/style\.css"/g, `href="/style.css?v=${buildVersion}"`)
+            .replace(/src="\/billing\.js"/g, `src="/billing.js?v=${buildVersion}"`)
+            .replace(/src="\/app\.js"/g, `src="/app.js?v=${buildVersion}"`);
+          res.writeHead(200, {
+            'Content-Type': MIME_TYPES['.html'],
+            'Cache-Control': 'no-store, no-cache, must-revalidate',
+            Pragma: 'no-cache',
+          });
+          res.end(busted);
+        });
+        return;
+      }
       res.writeHead(200, {
         'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
-        'Cache-Control': 'no-cache',
+        'Cache-Control': 'no-store, no-cache, must-revalidate',
+        Pragma: 'no-cache',
       });
       fs.createReadStream(fullPath).pipe(res);
     });
   });
 
-  const wss = new WSServer(httpServer);
+  wss = new WSServer(httpServer);
   const clientSessions = new Map(); // WSClient -> { playerId }
+
+  function buildSnapshotPayload(viewerId) {
+    return {
+      ...engine.getSnapshotFor(viewerId),
+      buildVersion,
+    };
+  }
 
   let snapshotTimer = null;
   function broadcastSnapshots(immediate = false) {
@@ -90,7 +171,7 @@ function createAppServer(options = {}) {
         const viewerId = sess ? sess.playerId : null;
         client.send({
           type: 'snapshot',
-          data: engine.getSnapshotFor(viewerId),
+          data: buildSnapshotPayload(viewerId),
         });
       }
     };
@@ -166,7 +247,7 @@ function createAppServer(options = {}) {
     // Send an immediate read-only snapshot so spectator skyline renders right away
     client.send({
       type: 'snapshot',
-      data: engine.getSnapshotFor(null),
+      data: buildSnapshotPayload(null),
     });
 
     client.on('message', (raw) => {
@@ -185,7 +266,7 @@ function createAppServer(options = {}) {
           client.send({
             type: 'welcome',
             player,
-            data: engine.getSnapshotFor(player.id),
+            data: buildSnapshotPayload(player.id),
           });
           broadcastSnapshots(false);
           break;
@@ -387,7 +468,7 @@ function createAppServer(options = {}) {
     });
   }
 
-  return { httpServer, wss, engine, start, close };
+  return { httpServer, wss, engine, start, close, forceReloadAll, getBuildVersion: () => buildVersion };
 }
 
 if (require.main === module) {
