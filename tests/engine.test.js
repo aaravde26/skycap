@@ -336,6 +336,33 @@ async function runTests() {
     assert.strictEqual(restoredTower.gridSize, 4);
     assert.strictEqual(e2.processedReceipts.has('tok_persist_1'), true);
     await e2.stop();
+
+    // Legacy pre-migration Redis payload with inflated 16,639 CR -> one-time reset to 150 CR (preserving towers & unlocks!)
+    mockStore.set(
+      'skycap:world:legacy',
+      JSON.stringify({
+        players: [
+          { id: 'inflated_p', name: 'RichPlayer', color: '#38bdf8', credits: 16639, hasBigGrid: true, equippedTop: 'crown', ownedTops: ['default', 'crown'] },
+        ],
+        towers: [],
+        feed: [],
+        processedReceipts: [],
+      })
+    );
+    const eMig = new GameEngine({ dataFile: null, redisUrl, redisToken: 'test-secret-token', redisKey: 'skycap:world:legacy', botsEnabled: false });
+    await eMig.init();
+    const migratedP = eMig.players.get('inflated_p');
+    assert.strictEqual(migratedP.credits, 150, 'One-time migration should reset inflated CR to 150');
+    assert.strictEqual(migratedP.hasBigGrid, true, 'Migration must preserve 4x4 grid unlock');
+    assert.strictEqual(migratedP.equippedTop, 'crown', 'Migration must preserve Tower Tops');
+    // Subsequent purchases AFTER migration survive future redeploys!
+    eMig.fulfillCreditPurchase('inflated_p', { sku: 'skycap_credits_250', provider: 'google_play', purchaseToken: 'post_mig_tok_1' });
+    await eMig.stop();
+
+    const eAfter = new GameEngine({ dataFile: null, redisUrl, redisToken: 'test-secret-token', redisKey: 'skycap:world:legacy', botsEnabled: false });
+    await eAfter.init();
+    assert.strictEqual(eAfter.players.get('inflated_p').credits, 400, 'Post-migration CR must never be reset again');
+    await eAfter.stop();
   } finally {
     await new Promise((r) => mockRedis.close(r));
   }

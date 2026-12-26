@@ -489,6 +489,8 @@ class GameEngine extends EventEmitter {
     this.capCooldowns = new Map(); // `${attackerId}:${towerId}` -> { expiresAt, failedAtFlashCount }
     this._defenseCreditCooldowns = new Map(); // `${attackerId}:${towerId}` -> nextAwardAt
     this.processedReceipts = new Set();
+    this.appliedMigrations = new Set(['reset_passive_cr_v1']);
+    this._needsMigrationFlush = false;
     this.botsEnabled =
       options.botsEnabled !== undefined
         ? Boolean(options.botsEnabled)
@@ -521,6 +523,13 @@ class GameEngine extends EventEmitter {
   async init() {
     if (this.useRedis) {
       await this._loadStateFromRedis();
+    }
+    if (this._needsMigrationFlush) {
+      this._needsMigrationFlush = false;
+      this._saveStateFileSync();
+      if (this.useRedis) {
+        await this._saveStateToRedis();
+      }
     }
     this._seedBots();
     this._ensureWelcomeFeed();
@@ -601,11 +610,13 @@ class GameEngine extends EventEmitter {
       towers: Array.from(this.towers.values()).filter((t) => !t.isBot),
       feed: this.feed,
       processedReceipts: Array.from(this.processedReceipts).slice(-500),
+      migrations: Array.from(this.appliedMigrations),
     };
   }
 
   _hydrateState(raw) {
     if (!raw || typeof raw !== 'object') return;
+    this.appliedMigrations = new Set(Array.isArray(raw.migrations) ? raw.migrations : []);
     if (Array.isArray(raw.players)) {
       for (const p of raw.players) {
         if (p.isBot) continue;
@@ -647,6 +658,18 @@ class GameEngine extends EventEmitter {
       for (const token of raw.processedReceipts) {
         this.processedReceipts.add(token);
       }
+    }
+
+    // One-time economy cleanup: reset inflated passive CR balances back to standard 150 CR
+    // while preserving every player's towers, Tower Tops, 4x4 grid unlocks & purchase receipts!
+    if (!this.appliedMigrations.has('reset_passive_cr_v1')) {
+      for (const p of this.players.values()) {
+        if (!p.isBot) {
+          p.credits = STARTING_CREDITS;
+        }
+      }
+      this.appliedMigrations.add('reset_passive_cr_v1');
+      this._needsMigrationFlush = true;
     }
   }
 
