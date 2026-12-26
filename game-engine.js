@@ -173,9 +173,10 @@ const CREDIT_PACKS = [
 
 const CREDIT_PACK_MAP = new Map(CREDIT_PACKS.map((p) => [p.sku, p]));
 
-function computeUncapCost(floors, uncapCount = 0) {
-  const base = 80 + Math.max(1, floors) * 12;
-  return Math.round((base * Math.pow(1.45, uncapCount)) / 5) * 5;
+const UNCAP_FLAT_COST = 50;
+
+function computeUncapCost() {
+  return UNCAP_FLAT_COST;
 }
 
 function randomBeaconDelayMs() {
@@ -1777,6 +1778,7 @@ module.exports = {
   BOT_PROFILES,
   BOT_MIN_TARGET_FLOORS,
   computeBotProbesNeeded,
+  UNCAP_FLAT_COST,
   computeUncapCost,
   MIDPOINTS,
   PALETTE,

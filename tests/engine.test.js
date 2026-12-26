@@ -93,10 +93,11 @@ async function runTests() {
   const prevCredits = alice.credits;
   const uncapRes = engine.uncapTower(alice.id, created.tower.id, newSecret);
   assert.strictEqual(uncapRes.ok, true);
+  assert.strictEqual(uncapRes.cost, 50);
   assert.strictEqual(created.tower.status, 'active');
   assert.strictEqual(created.tower.uncapCount, 1);
   assert.deepStrictEqual(created.tower.pattern, newSecret);
-  assert.strictEqual(alice.credits, prevCredits - uncapRes.cost);
+  assert.strictEqual(alice.credits, prevCredits - 50);
   assert.strictEqual(flashes.length, 0);
 
   // Test 10 purchasable fancy tower tops
