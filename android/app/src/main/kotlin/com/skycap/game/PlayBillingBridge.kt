@@ -15,9 +15,12 @@ import com.android.billingclient.api.ProductDetails
 import com.android.billingclient.api.Purchase
 import com.android.billingclient.api.PurchasesUpdatedListener
 import com.android.billingclient.api.QueryProductDetailsParams
+import com.android.billingclient.api.QueryPurchasesParams
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Native Google Play Billing v7 bridge exposed to SKYCAP's WebView as `window.AndroidBilling`.
@@ -113,6 +116,79 @@ class PlayBillingBridge(
     @JavascriptInterface
     fun getPrice(sku: String): String {
         return productMap[sku]?.oneTimePurchaseOfferDetails?.formattedPrice ?: ""
+    }
+
+    @JavascriptInterface
+    fun restorePurchases(callbackId: String) {
+        mainHandler.post {
+            if (!billingClient.isReady) {
+                connect()
+                val payload = JSONObject().apply {
+                    put("ok", true)
+                    put("provider", "google_play")
+                    put("restored", JSONArray())
+                }
+                deliverCallback(callbackId, payload)
+                return@post
+            }
+
+            val params = QueryPurchasesParams.newBuilder()
+                .setProductType(BillingClient.ProductType.INAPP)
+                .build()
+
+            billingClient.queryPurchasesAsync(params) { billingResult, purchases ->
+                if (billingResult.responseCode != BillingClient.BillingResponseCode.OK) {
+                    val payload = JSONObject().apply {
+                        put("ok", false)
+                        put("restored", JSONArray())
+                        put("error", "Could not query Google Play purchases (${billingResult.debugMessage}).")
+                    }
+                    deliverCallback(callbackId, payload)
+                    return@queryPurchasesAsync
+                }
+
+                val purchasedList = purchases.filter { it.purchaseState == Purchase.PurchaseState.PURCHASED }
+                if (purchasedList.isEmpty()) {
+                    val payload = JSONObject().apply {
+                        put("ok", true)
+                        put("provider", "google_play")
+                        put("restored", JSONArray())
+                    }
+                    deliverCallback(callbackId, payload)
+                    return@queryPurchasesAsync
+                }
+
+                val restoredArray = JSONArray()
+                val remaining = AtomicInteger(purchasedList.size)
+                for (purchase in purchasedList) {
+                    val sku = purchase.products.firstOrNull() ?: ""
+                    val qty = purchase.quantity.coerceAtLeast(1)
+                    val consumeParams = ConsumeParams.newBuilder()
+                        .setPurchaseToken(purchase.purchaseToken)
+                        .build()
+                    billingClient.consumeAsync(consumeParams) { consumeResult, token ->
+                        if (consumeResult.responseCode == BillingClient.BillingResponseCode.OK && sku.isNotBlank()) {
+                            synchronized(restoredArray) {
+                                restoredArray.put(JSONObject().apply {
+                                    put("provider", "google_play")
+                                    put("sku", sku)
+                                    put("quantity", qty)
+                                    put("purchaseToken", token)
+                                })
+                            }
+                        }
+                        if (remaining.decrementAndGet() == 0) {
+                            val payload = JSONObject().apply {
+                                put("ok", true)
+                                put("provider", "google_play")
+                                put("restored", restoredArray)
+                            }
+                            deliverCallback(callbackId, payload)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     @JavascriptInterface

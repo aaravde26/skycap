@@ -36,16 +36,16 @@
       </nav>
 
       <div class="topbar-right">
-        <button id="btn-buy-credits" class="stat-chip credits-chip credits-btn" title="Purchase Credits (Google Play ready)">
+        <button id="btn-buy-credits" class="stat-chip credits-chip credits-btn" title="Purchase Credits">
           <span class="credit-icon">&#9670;</span>
-          <strong id="credits-count">150</strong> CR
-          <span class="plus-pill">+ Buy</span>
+          <strong id="credits-count">150</strong><span class="cr-unit"> CR</span>
+          <span class="plus-pill">+<span class="buy-word"> Buy</span></span>
         </button>
-        <div class="stat-chip" title="Players active on the skyline">
+        <div class="stat-chip online-chip" title="Players active on the skyline">
           <span class="live-dot"></span>
-          <span id="online-count">0</span> online
+          <span id="online-count">0</span><span class="online-word"> online</span>
         </div>
-        <button id="btn-sound" class="icon-pill" title="Toggle synth sound effects">SFX: ON</button>
+        <button id="btn-sound" class="icon-pill sfx-pill" title="Toggle synth sound effects">SFX: ON</button>
         <button id="btn-profile" class="profile-chip" title="Change callsign or tower color">
           <span id="profile-dot" class="color-dot"></span>
           <span id="profile-name">Guest</span>
@@ -128,7 +128,12 @@
                 <button id="btn-create-grid-3" type="button" class="grid-opt-btn active">3×3 (9 Dots)</button>
                 <button id="btn-create-grid-4" type="button" class="grid-opt-btn">4×4 (16 Dots) • 500 CR</button>
               </div>
-              <div id="create-grid-hint" class="small-note">Unlock the <strong>4×4 Mega Grid</strong> permanently for <strong>500 CR</strong> for vastly harder seals &amp; +150 CR bounty.</div>
+              <div id="create-grid-hint" class="small-note">Unlock the <strong>4×4 Mega Grid</strong> permanently for <strong>500 CR</strong>:</div>
+              <ul id="create-grid-perks" class="grid-perks-list">
+                <li><strong>16 dots</strong> instead of 9 — thousands of times more pattern combos (connect up to 16 dots).</li>
+                <li><strong>2.5&times; harder</strong> for rival bots to crack (25–75 probes vs 10–30 on 3&times;3).</li>
+                <li><strong>Permanent unlock</strong> across all 5 towers + <strong>+150 CR</strong> cap bounty.</li>
+              </ul>
               <button id="btn-create-grid-buy-credits" class="mini-link-btn hidden" type="button">Need 500 CR? Purchase Credits &rarr;</button>
               <div id="create-grid-error" class="form-msg error hidden"></div>
             </div>
@@ -201,11 +206,18 @@
               </div>
 
               <div id="mine-biggrid-cta" class="biggrid-inline-cta hidden">
-                <div class="biggrid-inline-copy">
-                  <strong>Expand to 4×4 (16-Dot) Grid</strong>
-                  <span>Permanent unlock &bull; Upgrade your lock anytime</span>
+                <div class="biggrid-inline-top">
+                  <div class="biggrid-inline-copy">
+                    <strong>Expand to 4&times;4 (16-Dot) Mega Grid</strong>
+                    <span>Permanent account unlock &bull; Upgrade your lock anytime</span>
+                  </div>
+                  <button id="btn-mine-unlock-biggrid" type="button" class="btn gold-btn compact-btn">Unlock • 500 CR</button>
                 </div>
-                <button id="btn-mine-unlock-biggrid" type="button" class="btn gold-btn compact-btn">Unlock • 500 CR</button>
+                <ul class="grid-perks-list compact-perks">
+                  <li><strong>16 dots (up to 16-dot seals)</strong> — vastly more pattern combinations than 3&times;3.</li>
+                  <li><strong>2.5&times; harder to cap</strong> — takes bots 25–75 probes instead of 10–30.</li>
+                  <li><strong>Works on all 5 towers</strong> (create, re-seal &amp; uncap) + <strong>+150 CR</strong> bounty.</li>
+                </ul>
               </div>
               <div id="mine-biggrid-error" class="form-msg error hidden"></div>
 
@@ -432,14 +444,25 @@
           <span class="eyebrow">CURRENT BALANCE</span>
           <div class="balance-big"><span class="credit-icon">&#9670;</span> <span id="credits-modal-balance">150</span> CR</div>
         </div>
-        <span id="billing-provider-badge" class="badge accent">Secure Checkout</span>
+        <div class="credits-bar-actions">
+          <span id="billing-provider-badge" class="badge accent">Secure Checkout</span>
+          <button id="btn-restore-purchases" type="button" class="mini-btn">Restore Purchases</button>
+        </div>
       </div>
 
       <div id="credits-msg" class="form-msg hidden"></div>
       <div id="credits-pack-grid" class="credits-pack-grid"></div>
 
+      <div id="credits-receipts-wrap" class="credits-receipts-wrap hidden">
+        <div class="pad-header" style="margin-bottom: 6px;">
+          <span class="pad-label">Recent Purchases</span>
+          <span id="credits-receipts-count" class="badge muted">0</span>
+        </div>
+        <ul id="credits-receipts-list" class="credits-receipts-list"></ul>
+      </div>
+
       <p class="small-note center credits-footnote">
-        Credits are added instantly to your balance.
+        Credits are added instantly to your balance. Reinstalled the app? Tap <strong>Restore Purchases</strong> above to recover any uncredited purchases.
       </p>
     </div>
   </div>

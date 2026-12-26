@@ -422,6 +422,27 @@ function createAppServer(options = {}) {
           break;
         }
 
+        case 'restore_purchases': {
+          if (!sess.playerId) {
+            client.send({ type: 'action_result', action: 'restore_purchases', ok: false, error: 'Join first.' });
+            return;
+          }
+          const player = engine.players.get(sess.playerId);
+          client.send({
+            type: 'snapshot',
+            data: buildSnapshotPayload(sess.playerId),
+          });
+          client.send({
+            type: 'action_result',
+            action: 'restore_purchases',
+            ok: true,
+            credits: player ? player.credits : 0,
+            purchaseCount: player && Array.isArray(player.purchaseHistory) ? player.purchaseHistory.length : 0,
+            hasBigGrid: Boolean(player && player.hasBigGrid),
+          });
+          break;
+        }
+
         case 'ping_sync': {
           client.send({ type: 'pong_sync', serverTime: Date.now(), clientTime: msg.clientTime });
           break;

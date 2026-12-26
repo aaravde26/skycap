@@ -627,6 +627,7 @@ class GameEngine extends EventEmitter {
           equippedTop: 'default',
           hasBigGrid: false,
           capTurboUntil: 0,
+          purchaseHistory: [],
           ...p,
           online: false,
         });
@@ -838,6 +839,7 @@ class GameEngine extends EventEmitter {
         equippedTop: 'default',
         hasBigGrid: false,
         capTurboUntil: 0,
+        purchaseHistory: [],
         tallestTower: 0,
         towersBuilt: 0,
         isBot: false,
@@ -854,6 +856,7 @@ class GameEngine extends EventEmitter {
       if (!player.equippedTop) player.equippedTop = 'default';
       if (typeof player.hasBigGrid !== 'boolean') player.hasBigGrid = false;
       if (typeof player.capTurboUntil !== 'number') player.capTurboUntil = 0;
+      if (!Array.isArray(player.purchaseHistory)) player.purchaseHistory = [];
       player.online = true;
       player.lastSeen = now;
       for (const t of this.towers.values()) {
@@ -1510,6 +1513,22 @@ class GameEngine extends EventEmitter {
     this.processedReceipts.add(token);
     player.credits = (player.credits || 0) + creditsAdded;
 
+    if (!Array.isArray(player.purchaseHistory)) player.purchaseHistory = [];
+    const receiptEntry = {
+      receiptId: token,
+      sku: pack.sku,
+      packName: pack.name,
+      quantity: qty,
+      creditsAdded,
+      newBalance: player.credits,
+      provider: cleanProvider,
+      time: Date.now(),
+    };
+    player.purchaseHistory.unshift(receiptEntry);
+    if (player.purchaseHistory.length > 10) {
+      player.purchaseHistory.length = 10;
+    }
+
     this.emit('credits_purchased', {
       playerId: player.id,
       sku: pack.sku,
@@ -1532,6 +1551,8 @@ class GameEngine extends EventEmitter {
       newBalance: player.credits,
       provider: cleanProvider,
       receiptId: token,
+      receipt: receiptEntry,
+      purchaseHistory: player.purchaseHistory,
     };
   }
 

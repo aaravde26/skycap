@@ -275,22 +275,28 @@ html, body {
 /* Floating Skyline Banner */
 .skyline-banner {
   position: absolute;
-  top: 18px;
+  top: 14px;
   left: 50%;
   transform: translateX(-50%);
-  padding: 10px 22px;
-  border-radius: 999px;
+  max-width: calc(100% - 24px);
+  width: max-content;
+  padding: 9px 18px;
+  border-radius: 16px;
   font-weight: 800;
-  font-size: 14px;
-  letter-spacing: 0.04em;
-  background: rgba(15, 23, 42, 0.92);
+  font-size: 13.5px;
+  line-height: 1.3;
+  letter-spacing: 0.03em;
+  text-align: center;
+  background: rgba(15, 23, 42, 0.94);
   border: 1px solid var(--gold);
   color: var(--gold);
   box-shadow: 0 12px 35px rgba(0, 0, 0, 0.55), 0 0 24px rgba(251, 191, 36, 0.25);
   z-index: 15;
   pointer-events: none;
   animation: bannerPop 0.28s ease-out;
-  white-space: nowrap;
+  white-space: normal;
+  word-break: break-word;
+  box-sizing: border-box;
 }
 
 .skyline-banner.danger {
@@ -1513,26 +1519,66 @@ html, body {
     grid-template-columns: 1fr;
   }
   .topbar {
-    padding: 0 8px;
-    gap: 6px;
+    padding: 0 6px;
+    gap: 4px;
+    height: 50px;
   }
-  .brand-sub {
+  .brand {
+    gap: 5px;
+    flex-shrink: 0;
+  }
+  .brand-icon {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+  }
+  .brand-icon svg {
+    width: 16px;
+    height: 16px;
+  }
+  .brand-sub,
+  .online-word,
+  .buy-word {
     display: none;
   }
   .brand-name {
-    font-size: 14px;
+    font-size: 13px;
+    letter-spacing: 0.06em;
   }
   .topbar-right {
-    gap: 5px;
+    gap: 4px;
+    min-width: 0;
+    flex-shrink: 1;
   }
   .stat-chip, .icon-pill, .profile-chip {
-    padding: 5px 8px;
+    padding: 4px 7px;
     font-size: 11px;
+    gap: 4px;
+  }
+  .plus-pill {
+    padding: 1px 5px;
+    margin-left: 1px;
+  }
+  .profile-chip {
+    min-width: 0;
+    flex-shrink: 1;
   }
   .profile-chip #profile-name {
-    max-width: 64px;
+    max-width: 66px;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .skyline-banner {
+    top: 10px;
+    max-width: calc(100% - 20px);
+    padding: 7px 13px;
+    font-size: 12px;
+    letter-spacing: 0.02em;
+    border-radius: 14px;
+  }
+  .stage-controls {
+    bottom: 8px;
   }
 }
 
@@ -1762,14 +1808,93 @@ html, body {
 
 .biggrid-inline-cta {
   margin-top: 10px;
-  padding: 9px 10px;
+  padding: 10px 11px;
   border-radius: 10px;
   border: 1px solid rgba(251, 191, 36, 0.38);
   background: linear-gradient(135deg, rgba(251, 191, 36, 0.1), rgba(99, 102, 241, 0.12));
   display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.biggrid-inline-top {
+  display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+.grid-perks-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.58);
+  border: 1px solid rgba(167, 139, 250, 0.22);
+  font-size: 11px;
+  line-height: 1.38;
+  color: #cbd5e1;
+}
+
+.grid-perks-list li::before {
+  content: '✦ ';
+  color: var(--gold);
+  font-weight: 800;
+}
+
+.grid-perks-list strong {
+  color: #f8fafc;
+}
+
+.credits-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.credits-receipts-wrap {
+  margin-top: 12px;
+  padding: 10px 11px;
+  border-radius: 11px;
+  background: rgba(15, 23, 42, 0.7);
+  border: 1px solid var(--border);
+}
+
+.credits-receipts-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+.receipt-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  line-height: 1.35;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: rgba(30, 41, 59, 0.65);
+  color: #e2e8f0;
+  font-variant-numeric: tabular-nums;
+}
+
+.receipt-line-main {
+  font-weight: 700;
+  color: #6ee7b7;
+}
+
+.receipt-line-meta {
+  color: var(--text-dim);
+  white-space: nowrap;
 }
 
 .biggrid-inline-copy {

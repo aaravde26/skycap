@@ -195,6 +195,59 @@
         purchaseToken: `sandbox_${rand}`,
       };
     }
+
+    async restorePurchases() {
+      await this._initPromise;
+
+      // Path A: Native Android Google Play BillingClient unconsumed purchase recovery
+      if (
+        this.provider === 'android_native' &&
+        window.AndroidBilling &&
+        typeof window.AndroidBilling.restorePurchases === 'function'
+      ) {
+        const callbackId = `rst_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        return await new Promise((resolve) => {
+          this._pendingCallbacks.set(callbackId, resolve);
+          try {
+            window.AndroidBilling.restorePurchases(callbackId);
+          } catch {
+            this._pendingCallbacks.delete(callbackId);
+            resolve({ ok: false, restored: [], error: 'Could not query Google Play purchases.' });
+          }
+        });
+      }
+
+      // Path B: Google Play TWA Digital Goods API
+      if (
+        this.provider === 'google_play_twa' &&
+        this.digitalGoodsService &&
+        typeof this.digitalGoodsService.listPurchases === 'function'
+      ) {
+        try {
+          const list = await this.digitalGoodsService.listPurchases();
+          const restored = [];
+          for (const item of list || []) {
+            if (item && item.itemId && item.purchaseToken) {
+              if (typeof this.digitalGoodsService.consume === 'function') {
+                await this.digitalGoodsService.consume(item.purchaseToken);
+              }
+              restored.push({
+                provider: 'google_play',
+                sku: item.itemId,
+                quantity: 1,
+                purchaseToken: item.purchaseToken,
+              });
+            }
+          }
+          return { ok: true, provider: 'google_play', restored };
+        } catch {
+          return { ok: false, restored: [], error: 'Could not check Google Play purchases.' };
+        }
+      }
+
+      // Path C: Cloud account sync (web or older bridge)
+      return { ok: true, provider: 'server_sync', restored: [] };
+    }
   }
 
   window.SkycapBilling = new SkycapBilling();

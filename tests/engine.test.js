@@ -251,6 +251,16 @@ async function runTests() {
     assert.strictEqual(creditAck.ok, true);
     assert.strictEqual(creditAck.quantity, 2);
     assert.strictEqual(creditAck.creditsAdded, 500);
+    assert.ok(Array.isArray(creditAck.purchaseHistory) && creditAck.purchaseHistory.length === 1);
+    assert.strictEqual(creditAck.purchaseHistory[0].packName, 'Starter Pack');
+    assert.strictEqual(creditAck.purchaseHistory[0].newBalance, creditAck.newBalance);
+
+    // S-02: Restore Purchases syncs account & receipt count cleanly over WebSocket
+    wsA.send(JSON.stringify({ type: 'restore_purchases' }));
+    const restoreAck = await waitForMsg(inboxA, (m) => m.type === 'action_result' && m.action === 'restore_purchases');
+    assert.strictEqual(restoreAck.ok, true);
+    assert.strictEqual(restoreAck.purchaseCount, 1);
+    assert.strictEqual(restoreAck.credits, creditAck.newBalance);
 
     // Verify buildVersion cache-busting & live force_reload broadcast to all connected players
     const healthRes = await fetch(`http://127.0.0.1:${port}/health`);

@@ -732,6 +732,7 @@
     btnCreateGrid3: document.getElementById('btn-create-grid-3'),
     btnCreateGrid4: document.getElementById('btn-create-grid-4'),
     createGridHint: document.getElementById('create-grid-hint'),
+    createGridPerks: document.getElementById('create-grid-perks'),
     btnCreateGridBuyCredits: document.getElementById('btn-create-grid-buy-credits'),
     createGridError: document.getElementById('create-grid-error'),
     createPadLabel: document.getElementById('create-pad-label'),
@@ -846,8 +847,12 @@
     creditsModal: document.getElementById('credits-modal'),
     creditsModalBalance: document.getElementById('credits-modal-balance'),
     billingProviderBadge: document.getElementById('billing-provider-badge'),
+    btnRestorePurchases: document.getElementById('btn-restore-purchases'),
     creditsMsg: document.getElementById('credits-msg'),
     creditsPackGrid: document.getElementById('credits-pack-grid'),
+    creditsReceiptsWrap: document.getElementById('credits-receipts-wrap'),
+    creditsReceiptsCount: document.getElementById('credits-receipts-count'),
+    creditsReceiptsList: document.getElementById('credits-receipts-list'),
     btnCreditsClose: document.getElementById('btn-credits-close'),
   };
 
@@ -1265,12 +1270,36 @@
           if (msg.ok) {
             sfx.capSuccess();
             const qtyLabel = msg.quantity && msg.quantity > 1 ? `${msg.quantity}× ${msg.packName}` : msg.packName;
-            dom.creditsMsg.textContent = `+${msg.creditsAdded.toLocaleString()} CR added! (${qtyLabel})`;
+            const balLabel = typeof msg.newBalance === 'number' ? msg.newBalance.toLocaleString() : (state.me ? (state.me.credits || 0).toLocaleString() : '0');
+            if (state.me && Array.isArray(msg.purchaseHistory)) {
+              state.me.purchaseHistory = msg.purchaseHistory;
+            }
+            dom.creditsMsg.textContent = `Receipt: ${qtyLabel} (+${msg.creditsAdded.toLocaleString()} CR) • New balance: ${balLabel} CR`;
             dom.creditsMsg.className = 'form-msg success';
-            showBanner(`+${msg.creditsAdded.toLocaleString()} CREDITS ADDED!`, 'gold', 3000);
+            showBanner(`+${msg.creditsAdded.toLocaleString()} CR ADDED!`, 'gold', 3000);
           } else {
             sfx.capFail();
             dom.creditsMsg.textContent = msg.error || 'Could not complete purchase.';
+            dom.creditsMsg.className = 'form-msg error';
+          }
+          renderCreditsStore();
+        } else if (msg.action === 'restore_purchases') {
+          state.purchaseBusy = false;
+          if (msg.ok) {
+            const bal = Number(msg.credits || 0).toLocaleString();
+            const count = Number(msg.purchaseCount || 0);
+            const pendingRestored = state._lastRestoredCount || 0;
+            state._lastRestoredCount = 0;
+            if (pendingRestored > 0) {
+              dom.creditsMsg.textContent = `Restored ${pendingRestored} uncredited purchase${pendingRestored === 1 ? '' : 's'}! Balance: ${bal} CR`;
+            } else {
+              dom.creditsMsg.textContent = count > 0
+                ? `Account synced — all ${count} purchase${count === 1 ? '' : 's'} credited. Balance: ${bal} CR`
+                : `Checked Google Play & server — no uncredited purchases found. Balance: ${bal} CR`;
+            }
+            dom.creditsMsg.className = 'form-msg success';
+          } else {
+            dom.creditsMsg.textContent = msg.error || 'Could not restore purchases right now.';
             dom.creditsMsg.className = 'form-msg error';
           }
           renderCreditsStore();
@@ -1518,16 +1547,18 @@
         dom.createGridBadge.textContent = state.createGridSize === 4 ? '4×4 MEGA UNLOCKED' : '3×3 Standard';
         dom.createGridBadge.className = state.createGridSize === 4 ? 'badge gold' : 'badge muted';
         dom.createGridHint.innerHTML = state.createGridSize === 4
-          ? 'Drawing on the <strong>4×4 Mega Grid (16 dots)</strong> — vastly harder to crack (+150 CR bounty).'
+          ? 'Drawing on the <strong>4×4 Mega Grid (16 dots)</strong> — 2.5× harder for bots to crack (+150 CR bounty).'
           : 'You own the <strong>4×4 Mega Grid</strong>! Tap <strong>4×4 (16 Dots)</strong> anytime.';
+        dom.createGridPerks.classList.add('hidden');
         dom.btnCreateGridBuyCredits.classList.add('hidden');
       } else {
         dom.btnCreateGrid4.textContent = `4×4 (16 Dots) • ${bigGridCost} CR`;
         dom.createGridBadge.textContent = '3×3 Standard';
         dom.createGridBadge.className = 'badge muted';
         dom.createGridHint.innerHTML = balance >= bigGridCost
-          ? `Tap <strong>4×4 (${bigGridCost} CR)</strong> to permanently expand your passcode grid to 16 dots!`
-          : `Unlock the <strong>4×4 Mega Grid (16 dots)</strong> permanently for <strong>${bigGridCost} CR</strong> (need ${bigGridCost - balance} more CR).`;
+          ? `What <strong>${bigGridCost} CR</strong> unlocks permanently:`
+          : `What <strong>${bigGridCost} CR</strong> unlocks (need ${bigGridCost - balance} more CR):`;
+        dom.createGridPerks.classList.remove('hidden');
         dom.btnCreateGridBuyCredits.classList.toggle('hidden', balance >= bigGridCost);
       }
       dom.createPadLabel.textContent = state.createGridSize === 4 ? 'Draw Your 16-Dot Mega Seal' : 'Draw Your 9-Dot Seal';
@@ -2298,9 +2329,49 @@
     });
   }
 
+  async function handleRestorePurchases() {
+    if (state.purchaseBusy) return;
+    state.purchaseBusy = true;
+    state._lastRestoredCount = 0;
+    dom.creditsMsg.textContent = 'Checking for uncredited purchases...';
+    dom.creditsMsg.className = 'form-msg';
+    renderCreditsStore();
+
+    try {
+      if (window.SkycapBilling && typeof window.SkycapBilling.restorePurchases === 'function') {
+        const res = await window.SkycapBilling.restorePurchases();
+        if (!res.ok) {
+          state.purchaseBusy = false;
+          dom.creditsMsg.textContent = res.error || 'Could not restore purchases.';
+          dom.creditsMsg.className = 'form-msg error';
+          renderCreditsStore();
+          return;
+        }
+        const restored = Array.isArray(res.restored) ? res.restored : [];
+        state._lastRestoredCount = restored.length;
+        for (const item of restored) {
+          sendWS({
+            type: 'purchase_credits',
+            sku: item.sku,
+            provider: item.provider || 'google_play',
+            purchaseToken: item.purchaseToken,
+            quantity: item.quantity || 1,
+          });
+        }
+      }
+      sendWS({ type: 'restore_purchases' });
+    } catch {
+      state.purchaseBusy = false;
+      dom.creditsMsg.textContent = 'Could not restore purchases right now.';
+      dom.creditsMsg.className = 'form-msg error';
+      renderCreditsStore();
+    }
+  }
+
   function renderCreditsStore() {
     const balance = state.me ? (state.me.credits || 0) : 0;
     dom.creditsModalBalance.textContent = balance.toLocaleString();
+    dom.btnRestorePurchases.disabled = state.purchaseBusy;
     dom.creditsPackGrid.innerHTML = '';
 
     for (const pack of state.creditPacks) {
@@ -2332,6 +2403,29 @@
       card.appendChild(btn);
       dom.creditsPackGrid.appendChild(card);
     }
+
+    // S-01: Render persistent purchase receipts so players can review past packs & balances anytime
+    const history = (state.me && Array.isArray(state.me.purchaseHistory)) ? state.me.purchaseHistory : [];
+    if (history.length > 0) {
+      dom.creditsReceiptsWrap.classList.remove('hidden');
+      dom.creditsReceiptsCount.textContent = String(history.length);
+      dom.creditsReceiptsList.innerHTML = '';
+      for (const r of history) {
+        const li = document.createElement('li');
+        li.className = 'receipt-line';
+        const qtyPrefix = r.quantity && r.quantity > 1 ? `${r.quantity}× ` : '';
+        const when = r.time
+          ? new Date(r.time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+          : '';
+        li.innerHTML = `
+          <span class="receipt-line-main">&#10003; ${escapeHtml(qtyPrefix + r.packName)} (+${Number(r.creditsAdded || 0).toLocaleString()} CR)</span>
+          <span class="receipt-line-meta">Bal: ${Number(r.newBalance || 0).toLocaleString()} CR${when ? ` • ${escapeHtml(when)}` : ''}</span>
+        `;
+        dom.creditsReceiptsList.appendChild(li);
+      }
+    } else {
+      dom.creditsReceiptsWrap.classList.add('hidden');
+    }
   }
 
   // =========================================================
@@ -2339,7 +2433,7 @@
   // =========================================================
   const PLOT_SPACING = 112;
   const TOWER_WIDTH = 72;
-  const GROUND_HEIGHT = 74;
+  const GROUND_HEIGHT = 108;
 
   function getMaxCamY() {
     const h = dom.skylineCanvas.clientHeight || 600;
@@ -2628,17 +2722,17 @@
         ctx.textAlign = 'center';
         ctx.font = '800 12px Inter, sans-serif';
         ctx.fillStyle = isCapped ? '#fde68a' : '#f8fafc';
-        ctx.fillText(`${tower.floors}F`, sx, groundY + 18);
+        ctx.fillText(`${tower.floors}F`, sx, groundY + 15);
 
         ctx.font = '700 11px Inter, sans-serif';
         ctx.fillStyle = isMine ? tower.color : '#cbd5e1';
         const ownerTag = isMine ? `${tower.ownerName} ★` : (tower.isBot ? `${tower.ownerName} [BOT]` : tower.ownerName);
-        ctx.fillText(ownerTag, sx, groundY + 34);
+        ctx.fillText(ownerTag, sx, groundY + 31);
 
         ctx.font = '600 9.5px Inter, sans-serif';
         ctx.fillStyle = isCapped ? '#fbbf24' : (tower.gridSize === 4 ? '#c4b5fd' : 'rgba(148, 163, 184, 0.72)');
         const gridSuffix = tower.gridSize === 4 ? ' 4×4' : '';
-        ctx.fillText(isCapped ? `CAPPED BY ${tower.cappedByName}` : `${tower.patternLength}-dot${gridSuffix} seal`, sx, groundY + 48);
+        ctx.fillText(isCapped ? `CAPPED BY ${tower.cappedByName}` : `${tower.patternLength}-dot${gridSuffix} seal`, sx, groundY + 45);
       }
     }
 
@@ -3049,6 +3143,7 @@
 
   // Purchase Credits Modal
   dom.btnBuyCredits.addEventListener('click', openCreditsStore);
+  dom.btnRestorePurchases.addEventListener('click', handleRestorePurchases);
   dom.btnShopBuyCredits.addEventListener('click', () => {
     dom.shopModal.classList.add('hidden');
     openCreditsStore();
