@@ -1140,9 +1140,16 @@
         }
         if (info.isYourTower) {
           sfx.intrusion();
-          state.intrusionMsg = `${info.attackerName} tried to crack your seal! Consider Re-Sealing.`;
-          state.intrusionUntil = Date.now() + 12000;
-          showBanner(`ALERT: ${info.attackerName} tried to CAP your tower!`, 'danger', 3400);
+          const botTag = info.attackerIsBot ? ' [BOT]' : '';
+          const crTag = info.defenseCredits ? ` (+${info.defenseCredits} CR)` : '';
+          if (info.attackerIsBot && typeof info.decodePct === 'number') {
+            state.intrusionMsg = `${info.attackerName}${botTag} probed your seal (${info.decodePct}% decoded)${crTag}! Re-Seal to reset their crack progress.`;
+            showBanner(`ALERT: ${info.attackerName} [BOT] is cracking your seal (${info.decodePct}%)!`, 'danger', 3800);
+          } else {
+            state.intrusionMsg = `${info.attackerName} tried to crack your seal${crTag}! Consider Re-Sealing.`;
+            showBanner(`ALERT: ${info.attackerName} tried to CAP your tower!`, 'danger', 3400);
+          }
+          state.intrusionUntil = Date.now() + 14000;
         }
         break;
       }
@@ -1501,6 +1508,9 @@
       if (Date.now() < state.intrusionUntil && state.intrusionMsg) {
         dom.mineIntrusionBox.classList.remove('hidden');
         dom.mineIntrusionText.textContent = state.intrusionMsg;
+      } else if (myTower.botDecodePct > 0) {
+        dom.mineIntrusionBox.classList.remove('hidden');
+        dom.mineIntrusionText.textContent = `Rival bots have decoded ${myTower.botDecodePct}% of your current seal. Re-Seal to reset to 0%!`;
       } else {
         dom.mineIntrusionBox.classList.add('hidden');
       }
@@ -1519,7 +1529,7 @@
 
       const tGrid = target.gridSize === 4 ? 4 : 3;
       const gridBonus = tGrid === 4 ? (state.features.bigGridBountyBonus || 150) : 0;
-      dom.targetOwner.textContent = target.ownerName;
+      dom.targetOwner.textContent = target.isBot ? `${target.ownerName} [BOT]` : target.ownerName;
       dom.targetOwner.style.color = target.color;
       dom.targetFloors.textContent = String(target.floors);
       dom.targetGrid.textContent = tGrid === 4 ? '4×4 Mega (16 Dots)' : '3×3 (9 Dots)';
@@ -1609,7 +1619,7 @@
           <div class="lb-left">
             <span class="lb-rank ${rankCls}">#${idx + 1}</span>
             <div>
-              <div class="lb-name" style="color:${t.color}">${escapeHtml(t.ownerName)}</div>
+              <div class="lb-name" style="color:${t.color}">${escapeHtml(t.ownerName)}${t.isBot ? ' [BOT]' : ''}</div>
               <div class="lb-sub">${t.status === 'capped' ? `Capped by ${escapeHtml(t.cappedByName)}` : `Active • ${t.patternLength}-dot seal`}</div>
             </div>
           </div>
@@ -1636,7 +1646,7 @@
           <div class="lb-left">
             <span class="lb-rank ${rankCls}">#${idx + 1}</span>
             <div>
-              <div class="lb-name" style="color:${p.color}">${escapeHtml(p.name)}</div>
+              <div class="lb-name" style="color:${p.color}">${escapeHtml(p.name)}${p.isBot ? ' [BOT]' : ''}</div>
               <div class="lb-sub">${p.capsCount} tower${p.capsCount === 1 ? '' : 's'} capped</div>
             </div>
           </div>
@@ -2545,7 +2555,8 @@
 
         ctx.font = '700 11px Inter, sans-serif';
         ctx.fillStyle = isMine ? tower.color : '#cbd5e1';
-        ctx.fillText(isMine ? `${tower.ownerName} ★` : tower.ownerName, sx, groundY + 34);
+        const ownerTag = isMine ? `${tower.ownerName} ★` : (tower.isBot ? `${tower.ownerName} [BOT]` : tower.ownerName);
+        ctx.fillText(ownerTag, sx, groundY + 34);
 
         ctx.font = '600 9.5px Inter, sans-serif';
         ctx.fillStyle = isCapped ? '#fbbf24' : (tower.gridSize === 4 ? '#c4b5fd' : 'rgba(148, 163, 184, 0.72)');

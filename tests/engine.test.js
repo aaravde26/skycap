@@ -14,6 +14,8 @@ const {
   BIG_GRID_BOUNTY_BONUS,
   TOWER_TOPS,
   CREDIT_PACKS,
+  BOT_PROFILES,
+  computeBotProbesNeeded,
 } = require('../game-engine');
 const { createAppServer } = require('../server');
 
@@ -299,7 +301,7 @@ async function runTests() {
 
   try {
     // Instance 1 creates player, tower, purchases Credits, 4x4 Mega Grid, Turbo & Tower Top, then shuts down (redeploy)
-    const e1 = new GameEngine({ dataFile: null, redisUrl, redisToken: 'test-secret-token' });
+    const e1 = new GameEngine({ dataFile: null, redisUrl, redisToken: 'test-secret-token', botsEnabled: false });
     await e1.init();
     assert.strictEqual(e1.getStorageMode(), 'upstash-redis');
     const p1 = e1.registerPlayer('persist_user', 'SkyKing', '#fbbf24');
@@ -317,7 +319,7 @@ async function runTests() {
     await e1.stop();
 
     // Instance 2 boots fresh with ZERO local disk -> restores EVERYTHING from cloud Redis!
-    const e2 = new GameEngine({ dataFile: null, redisUrl, redisToken: 'test-secret-token' });
+    const e2 = new GameEngine({ dataFile: null, redisUrl, redisToken: 'test-secret-token', botsEnabled: false });
     await e2.init();
     const restoredPlayer = e2.players.get('persist_user');
     assert.ok(restoredPlayer, 'Player should survive redeploy');
@@ -345,7 +347,7 @@ async function runTests() {
   assert.strictEqual(diag4.gridSize, 4);
   assert.deepStrictEqual(diag4.pattern, [0, 5, 10, 15, 14, 13, 12, 9, 6, 3]);
 
-  const e5 = new GameEngine({ dataFile: null });
+  const e5 = new GameEngine({ dataFile: null, botsEnabled: false });
   const owner = e5.registerPlayer('grid_owner', 'VaultMaster', '#a78bfa');
   const raider = e5.registerPlayer('turbo_raider', 'SpeedBreaker', '#22d3ee');
 
@@ -415,7 +417,52 @@ async function runTests() {
   const expectedBounty = 50 + megaTower.floors * 15 + (megaTower.patternLength - 5) * 20 + BIG_GRID_BOUNTY_BONUS;
   assert.strictEqual(turboWin.points, expectedBounty);
 
-  console.log('ALL ZERO-FLASH, TURBO, 4x4 MEGA GRID & CLOUD PERSISTENCE TESTS PASSED!');
+  console.log('6. Testing Pattern-Hunter Bots (probing, Re-Seal counterplay & capping)...');
+  const e6 = new GameEngine({ dataFile: null, botsEnabled: true });
+  await e6.init();
+  assert.strictEqual(e6.towers.size, BOT_PROFILES.length, 'All rival bots should raise towers on boot');
+  assert.strictEqual(e6._serializeState().towers.length, 0, 'Bot towers should not clutter Redis saves');
+
+  // 4x4 Mega Grid takes significantly more bot probes than 3x3 Swift
+  assert.ok(
+    computeBotProbesNeeded({ patternLength: 6, gridSize: 4 }) >
+      computeBotProbesNeeded({ patternLength: 6, gridSize: 3 })
+  );
+
+  const victim = e6.registerPlayer('human_victim', 'SkyBuilder', '#38bdf8');
+  const vTowerRes = e6.createTower(victim.id, [0, 1, 2, 5, 8, 7], { initialFloors: 10 });
+  assert.strictEqual(vTowerRes.ok, true);
+  const vTower = vTowerRes.tower;
+
+  const botEvents = { failed: 0, capped: false };
+  e6.on('cap_failed', (info) => {
+    if (info.ownerId === victim.id && info.attackerIsBot) botEvents.failed += 1;
+  });
+  e6.on('tower_capped', (info) => {
+    if (info.towerId === vTower.id) botEvents.capped = true;
+  });
+
+  // First raid cycle -> bots probe the human's 6-dot tower (doesn't instant-cap on first hit!)
+  let tNow = Date.now() + 10000;
+  e6.runBotCycle(tNow, { force: true, forceRaid: true });
+  // Note: 4 bots run in one cycle, so on a 6-dot (4 probes needed) tower, either early probes fail and 4th cracks it!
+  // Verify bots actually probed AND cracked/capped the human tower!
+  assert.ok(botEvents.failed >= 1, 'Bots should trigger failed probe alerts before cracking');
+  assert.strictEqual(botEvents.capped, true, 'Bots should decode and CAP an un-resealed human tower');
+  assert.strictEqual(vTower.status, 'capped');
+
+  // Verify Re-Seal resets bot decode progress back to 0!
+  const v2 = e6.registerPlayer('human_defender', 'Defender', '#fbbf24');
+  const dTowerRes = e6.createTower(v2.id, [0, 5, 6, 1, 8, 3, 2, 7], { initialFloors: 12 }); // 8-dot Fortress = 8 probes
+  assert.strictEqual(dTowerRes.ok, true);
+  const dTower = dTowerRes.tower;
+  dTower.botDecodeProgress = 5;
+  dTower.lastResealAt = 0; // allow immediate reseal in test
+  const resealed = e6.resealTower(v2.id, [2, 3, 8, 1, 6, 5, 0, 4]);
+  assert.strictEqual(resealed.ok, true);
+  assert.strictEqual(dTower.botDecodeProgress, 0, 'Re-Sealing must reset bot decode progress to 0');
+
+  console.log('ALL ZERO-FLASH, TURBO, 4x4 MEGA GRID, PATTERN-HUNTER BOT & CLOUD TESTS PASSED!');
 }
 
 runTests().catch((err) => {

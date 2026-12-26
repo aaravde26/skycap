@@ -55,6 +55,61 @@ const FAILED_RAID_CREDITS = 15;
 const MAX_FEED_ITEMS = 30;
 const MAX_TOWERS = 80;
 
+// Rival Pattern-Hunter Bots that build towers, probe player seals, and cap towers once decoded!
+const BOT_PROFILES = [
+  { id: 'bot_nova', name: 'NOVA', color: '#f472b6', style: 'cyber', topId: 'prism', initialFloors: 14 },
+  { id: 'bot_kairo', name: 'KAIRO', color: '#38bdf8', style: 'glass', topId: 'observatory', initialFloors: 21 },
+  { id: 'bot_vex', name: 'VEX', color: '#a78bfa', style: 'spire', topId: 'tesla', initialFloors: 11 },
+  { id: 'bot_sora', name: 'SORA', color: '#34d399', style: 'deco', topId: 'garden', initialFloors: 17 },
+];
+const BOT_MIN_TARGET_FLOORS = 6;
+const BOT_RAID_MIN_MS = 15000;
+const BOT_RAID_MAX_MS = 26000;
+const BOT_BOOST_MIN_MS = 7000;
+const BOT_BOOST_MAX_MS = 15000;
+const BOT_REBUILD_DELAY_MS = 24000;
+
+function computeBotProbesNeeded(tower) {
+  const len = Math.max(MIN_PATTERN_LENGTH, Number(tower.patternLength) || MIN_PATTERN_LENGTH);
+  let base = 4;
+  if (len === 7) base = 6;
+  else if (len === 8) base = 8;
+  else if (len >= 9) base = 10;
+  return sanitizeGridSize(tower.gridSize) === BIG_GRID_SIZE ? Math.round(base * 1.8) : base;
+}
+
+function generateWrongPatternFor(tower) {
+  const gs = sanitizeGridSize(tower.gridSize);
+  const maxDots = gs * gs;
+  for (let tries = 0; tries < 10; tries++) {
+    const start = Math.floor(Math.random() * maxDots);
+    const visited = new Set([start]);
+    const pat = [start];
+    let safety = 0;
+    while (pat.length < MIN_PATTERN_LENGTH && safety < 40) {
+      safety++;
+      const d = Math.floor(Math.random() * maxDots);
+      if (visited.has(d)) continue;
+      const mids = getIntermediateDots(pat[pat.length - 1], d, gs);
+      for (const m of mids) {
+        if (!visited.has(m)) {
+          visited.add(m);
+          pat.push(m);
+        }
+      }
+      visited.add(d);
+      pat.push(d);
+    }
+    const norm = normalizePattern(pat, gs);
+    if (norm.valid && !patternsEqual(norm.pattern, tower.pattern)) {
+      return norm.pattern;
+    }
+  }
+  const fallback = gs === BIG_GRID_SIZE ? [0, 1, 2, 3, 7, 11] : [0, 1, 2, 5, 8, 7];
+  if (!patternsEqual(fallback, tower.pattern)) return fallback;
+  return gs === BIG_GRID_SIZE ? [15, 14, 13, 12, 8, 4] : [8, 7, 6, 3, 0, 1];
+}
+
 // Assortment of 10 purchasable fancy tower tops (+ free 'default' spire)
 const TOWER_TOPS = [
   { id: 'prism', name: 'Neon Prism', price: 60, desc: 'Glowing crystal penthouse pyramid.' },
@@ -429,6 +484,11 @@ class GameEngine extends EventEmitter {
     this.capCooldowns = new Map(); // `${attackerId}:${towerId}` -> { expiresAt, failedAtFlashCount }
     this._defenseCreditCooldowns = new Map(); // `${attackerId}:${towerId}` -> nextAwardAt
     this.processedReceipts = new Set();
+    this.botsEnabled =
+      options.botsEnabled !== undefined
+        ? Boolean(options.botsEnabled)
+        : process.env.DISABLE_BOTS !== 'true';
+    this._botSchedules = new Map();
     this.allowSandboxPurchases =
       options.allowSandboxPurchases !== undefined
         ? Boolean(options.allowSandboxPurchases)
@@ -442,6 +502,7 @@ class GameEngine extends EventEmitter {
 
     if (!this.useRedis) {
       this._loadStateFromFile();
+      this._seedBots();
       this._ensureWelcomeFeed();
     }
   }
@@ -456,12 +517,54 @@ class GameEngine extends EventEmitter {
     if (this.useRedis) {
       await this._loadStateFromRedis();
     }
+    this._seedBots();
     this._ensureWelcomeFeed();
+  }
+
+  _seedBots(now = Date.now()) {
+    if (!this.botsEnabled) return;
+    for (let i = 0; i < BOT_PROFILES.length; i++) {
+      const prof = BOT_PROFILES[i];
+      let bot = this.players.get(prof.id);
+      if (!bot) {
+        bot = {
+          id: prof.id,
+          name: prof.name,
+          color: prof.color,
+          style: prof.style,
+          capsCount: 0,
+          capScore: 0,
+          credits: 400,
+          uncapsCount: 0,
+          ownedTops: ['default', prof.topId],
+          equippedTop: prof.topId,
+          hasBigGrid: false,
+          capTurboUntil: 0,
+          tallestTower: prof.initialFloors,
+          towersBuilt: 0,
+          isBot: true,
+          online: true,
+          lastSeen: now,
+        };
+        this.players.set(bot.id, bot);
+      }
+      if (!this.getActiveTowerForPlayer(bot.id)) {
+        const pat = generateRandomPattern(6, 7);
+        this.createTower(bot.id, pat, { initialFloors: prof.initialFloors, silent: true });
+      }
+      if (!this._botSchedules.has(bot.id)) {
+        this._botSchedules.set(bot.id, {
+          nextRaidAt: now + 9000 + i * 4500 + Math.floor(Math.random() * 5000),
+          nextBoostAt: now + 4000 + Math.floor(Math.random() * 7000),
+          nextRebuildAt: 0,
+        });
+      }
+    }
   }
 
   _ensureWelcomeFeed() {
     if (this.feed.length === 0) {
-      this._pushFeed('system', 'SKYLINE LIVE: Build the tallest tower! Seals NEVER flash — only someone who knows your exact 9-dot pattern can CAP you.');
+      this._pushFeed('system', 'SKYLINE LIVE: Build the tallest tower! Watch out — rival Pattern-Hunter BOTS probe active towers and CAP them if you do not Re-Seal!');
     }
   }
 
@@ -489,8 +592,8 @@ class GameEngine extends EventEmitter {
 
   _serializeState() {
     return {
-      players: Array.from(this.players.values()),
-      towers: Array.from(this.towers.values()),
+      players: Array.from(this.players.values()).filter((p) => !p.isBot),
+      towers: Array.from(this.towers.values()).filter((t) => !t.isBot),
       feed: this.feed,
       processedReceipts: Array.from(this.processedReceipts).slice(-500),
     };
@@ -811,6 +914,7 @@ class GameEngine extends EventEmitter {
       finalFloors: null,
       uncapCount: 0,
       failedAttempts: 0,
+      botDecodeProgress: 0,
       flashesEmitted: 0,
       isBot: Boolean(player.isBot),
     };
@@ -910,6 +1014,7 @@ class GameEngine extends EventEmitter {
     tower.flashStepMs = norm.complexity.flashStepMs;
     tower.lastResealAt = now;
     tower.boostsSinceFlash = 0;
+    tower.botDecodeProgress = 0;
     tower.flashesEmitted = 0;
     tower.fragmentCursor = 0;
     tower.nextFlashAt = now + randomBeaconDelayMs();
@@ -1012,12 +1117,19 @@ class GameEngine extends EventEmitter {
       this.capCooldowns.delete(cdKey);
     }
 
+    const botProbesNeeded = computeBotProbesNeeded(tower);
+    const decodePct = attacker.isBot
+      ? Math.min(99, Math.round(((tower.botDecodeProgress || 0) / botProbesNeeded) * 100))
+      : null;
+
     this.emit('cap_failed', {
       towerId: tower.id,
       ownerId: tower.ownerId,
       ownerName: tower.ownerName,
       attackerId: attacker.id,
       attackerName: attacker.name,
+      attackerIsBot: Boolean(attacker.isBot),
+      decodePct,
       cooldownMs,
       turboActive,
       defenseCredits,
@@ -1212,6 +1324,7 @@ class GameEngine extends EventEmitter {
     tower.flashStepMs = norm.complexity.flashStepMs;
     tower.lastResealAt = now;
     tower.boostsSinceFlash = 0;
+    tower.botDecodeProgress = 0;
     tower.flashesEmitted = 0;
     tower.fragmentCursor = 0;
     tower.nextFlashAt = now + randomBeaconDelayMs();
@@ -1384,11 +1497,112 @@ class GameEngine extends EventEmitter {
     };
   }
 
+  runBotCycle(now = Date.now(), opts = {}) {
+    if (!this.botsEnabled) return false;
+    if (!opts.force && this.onlinePlayerIds.size === 0) return false;
+
+    let anyBotAction = false;
+    const tallestHumanFloors = Array.from(this.towers.values())
+      .filter((t) => !t.isBot && t.status === 'active')
+      .reduce((m, t) => Math.max(m, t.floors), 0);
+    const botBoostCap = Math.max(45, tallestHumanFloors + 14);
+
+    for (const prof of BOT_PROFILES) {
+      const bot = this.players.get(prof.id);
+      if (!bot) continue;
+      let sched = this._botSchedules.get(bot.id);
+      if (!sched) {
+        sched = { nextRaidAt: now + 10000, nextBoostAt: now + 6000, nextRebuildAt: 0 };
+        this._botSchedules.set(bot.id, sched);
+      }
+
+      // 1. Rebuild if bot's tower was capped
+      const myTower = this.getActiveTowerForPlayer(bot.id);
+      if (!myTower) {
+        if (!sched.nextRebuildAt) {
+          sched.nextRebuildAt = now + BOT_REBUILD_DELAY_MS;
+        } else if (now >= sched.nextRebuildAt) {
+          sched.nextRebuildAt = 0;
+          const pat = generateRandomPattern(6, 7);
+          const created = this.createTower(bot.id, pat, { initialFloors: 1 });
+          if (created.ok) anyBotAction = true;
+        }
+      } else {
+        sched.nextRebuildAt = 0;
+        // 2. Occasional bot boost to keep skyline race lively
+        if (now >= sched.nextBoostAt) {
+          sched.nextBoostAt = now + BOT_BOOST_MIN_MS + Math.floor(Math.random() * (BOT_BOOST_MAX_MS - BOT_BOOST_MIN_MS));
+          if (myTower.floors < botBoostCap) {
+            const boosted = this.boostTower(bot.id);
+            if (boosted.ok) anyBotAction = true;
+          }
+        }
+      }
+
+      // 3. Pattern-Hunting Raid: probe active towers -> crack exact pattern & CAP!
+      if (now >= sched.nextRaidAt || opts.forceRaid) {
+        sched.nextRaidAt = now + BOT_RAID_MIN_MS + Math.floor(Math.random() * (BOT_RAID_MAX_MS - BOT_RAID_MIN_MS));
+
+        const target = this._pickBotRaidTarget(bot.id, now);
+        if (!target) continue;
+
+        const needed = computeBotProbesNeeded(target);
+        const nextProgress = (target.botDecodeProgress || 0) + 1;
+        target.botDecodeProgress = nextProgress;
+
+        if (nextProgress >= needed) {
+          // Bot cracked the exact pattern -> CAP the tower!
+          const res = this.attemptCap(bot.id, target.id, target.pattern);
+          if (res.ok && res.capped) anyBotAction = true;
+        } else {
+          // Bot probes with a wrong guess -> alerts owner (+15 CR defense bonus) while closing in!
+          const wrongPat = generateWrongPatternFor(target);
+          const res = this.attemptCap(bot.id, target.id, wrongPat);
+          if (res.ok) anyBotAction = true;
+        }
+      }
+    }
+
+    return anyBotAction;
+  }
+
+  _pickBotRaidTarget(botId, now) {
+    const active = Array.from(this.towers.values()).filter((t) => {
+      if (t.status !== 'active' || t.ownerId === botId) return false;
+      const cd = this.capCooldowns.get(`${botId}:${t.id}`);
+      if (cd && now < cd.expiresAt) return false;
+      return true;
+    });
+
+    // Priority 1: Online human players' active towers >= BOT_MIN_TARGET_FLOORS
+    const onlineHumanTargets = active.filter(
+      (t) => !t.isBot && t.floors >= BOT_MIN_TARGET_FLOORS && this.onlinePlayerIds.has(t.ownerId)
+    );
+    if (onlineHumanTargets.length > 0) {
+      onlineHumanTargets.sort((a, b) => (b.botDecodeProgress || 0) - (a.botDecodeProgress || 0) || b.floors - a.floors);
+      return onlineHumanTargets[Math.random() < 0.7 ? 0 : Math.floor(Math.random() * onlineHumanTargets.length)];
+    }
+
+    // Priority 2: Any human active tower >= BOT_MIN_TARGET_FLOORS
+    const anyHumanTargets = active.filter((t) => !t.isBot && t.floors >= BOT_MIN_TARGET_FLOORS);
+    if (anyHumanTargets.length > 0) {
+      return anyHumanTargets[Math.floor(Math.random() * anyHumanTargets.length)];
+    }
+
+    // Priority 3: Tall rival bot towers (>= 26F) so the skyline still shows occasional bot-vs-bot caps
+    const tallBotTargets = active.filter((t) => t.isBot && t.floors >= 26);
+    if (tallBotTargets.length > 0 && Math.random() < 0.35) {
+      return tallBotTargets[Math.floor(Math.random() * tallBotTargets.length)];
+    }
+    return null;
+  }
+
   tick(now = Date.now()) {
     const dtSec = Math.min(2, Math.max(0, (now - this._lastTick) / 1000));
     this._lastTick = now;
 
     let changed = false;
+    let humanChanged = false;
 
     for (const tower of this.towers.values()) {
       if (tower.status !== 'active') continue;
@@ -1407,7 +1621,12 @@ class GameEngine extends EventEmitter {
           }
         }
         changed = true;
+        if (!tower.isBot) humanChanged = true;
       }
+    }
+
+    if (this.botsEnabled) {
+      this.runBotCycle(now);
     }
 
     if (this.capCooldowns.size > 150) {
@@ -1417,7 +1636,7 @@ class GameEngine extends EventEmitter {
     }
 
     if (changed) {
-      this._scheduleSave();
+      if (humanChanged) this._scheduleSave();
       this.emit('tick_update');
     }
   }
@@ -1458,6 +1677,9 @@ class GameEngine extends EventEmitter {
       uncapCount: tower.uncapCount || 0,
       uncapCost: computeUncapCost(tower.floors, tower.uncapCount || 0),
       failedAttempts: tower.failedAttempts,
+      botDecodePct: isOwner
+        ? Math.min(99, Math.round(((tower.botDecodeProgress || 0) / computeBotProbesNeeded(tower)) * 100))
+        : 0,
       flashesEmitted: tower.flashesEmitted || 0,
       lockoutRemainingMs,
       isBot: tower.isBot,
@@ -1482,6 +1704,7 @@ class GameEngine extends EventEmitter {
         cappedByName: t.cappedByName,
         gridSize: sanitizeGridSize(t.gridSize),
         patternLength: t.patternLength,
+        isBot: Boolean(t.isBot),
       }));
 
     const topCappers = Array.from(this.players.values())
@@ -1498,6 +1721,7 @@ class GameEngine extends EventEmitter {
       }));
 
     const onlineHumans = this.onlinePlayerIds.size;
+    const botCount = this.botsEnabled ? BOT_PROFILES.length : 0;
     const now = Date.now();
     const meRaw = viewerId ? this.players.get(viewerId) || null : null;
     const me = meRaw
@@ -1509,8 +1733,9 @@ class GameEngine extends EventEmitter {
 
     return {
       serverTime: now,
-      onlineCount: onlineHumans,
+      onlineCount: onlineHumans + botCount,
       onlineHumans,
+      botCount,
       towers,
       towerTops: TOWER_TOPS,
       creditPacks: CREDIT_PACKS,
@@ -1549,6 +1774,9 @@ module.exports = {
   STARTING_CREDITS,
   TOWER_TOPS,
   CREDIT_PACKS,
+  BOT_PROFILES,
+  BOT_MIN_TARGET_FLOORS,
+  computeBotProbesNeeded,
   computeUncapCost,
   MIDPOINTS,
   PALETTE,

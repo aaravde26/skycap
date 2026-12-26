@@ -50,6 +50,7 @@ function createAppServer(options = {}) {
 
   const engine = new GameEngine({
     dataFile,
+    botsEnabled: options.botsEnabled,
   });
 
   let wss;
@@ -233,6 +234,9 @@ function createAppServer(options = {}) {
         data: {
           towerId: info.towerId,
           attackerName: info.attackerName,
+          attackerIsBot: Boolean(info.attackerIsBot),
+          decodePct: info.decodePct,
+          defenseCredits: info.defenseCredits || 0,
           ownerName: info.ownerName,
           isYourTower: isOwner,
         },
