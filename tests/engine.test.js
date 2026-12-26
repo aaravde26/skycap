@@ -83,8 +83,9 @@ async function runTests() {
   const capRes = engine.attemptCap(bob.id, created.tower.id, secret);
   assert.strictEqual(capRes.ok, true);
   assert.strictEqual(capRes.capped, true);
-  assert.ok(bob.credits >= 150 + capRes.points);
-  assert.ok(alice.credits >= 150 + 15);
+  assert.strictEqual(bob.credits, 150 + capRes.points);
+  // Zero passive CR from auto-floors, boosts, or failed raids!
+  assert.strictEqual(alice.credits, 150);
 
   // Non-owner cannot uncap Alice's tower
   assert.strictEqual(engine.uncapTower(carol.id, created.tower.id, [8, 5, 2, 1, 0, 3]).ok, false);
@@ -375,13 +376,13 @@ async function runTests() {
   assert.strictEqual(megaTower.gridSize, 4);
   assert.strictEqual(megaTower.patternLength, 10);
 
-  // Raider fails without Turbo -> gets 6s lockout
+  // Raider fails without Turbo -> gets 6s lockout & owner gets 0 passive CR
   const ownerBeforeFail = owner.credits;
   const miss1 = e5.attemptCap(raider.id, megaTower.id, [0, 1, 2, 3, 7, 11]);
   assert.strictEqual(miss1.ok, true);
   assert.strictEqual(miss1.capped, false);
   assert.strictEqual(miss1.cooldownMs, CAP_FAIL_COOLDOWN_MS);
-  assert.strictEqual(owner.credits, ownerBeforeFail + 15);
+  assert.strictEqual(owner.credits, ownerBeforeFail);
 
   // Immediate retry without Turbo is blocked
   const blockedRetry = e5.attemptCap(raider.id, megaTower.id, [0, 1, 2, 3, 7, 11]);

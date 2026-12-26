@@ -1548,7 +1548,7 @@
       dom.mineSpeed.textContent = `${myTower.buildMultiplier.toFixed(2)}x auto-speed`;
       dom.mineGrowthBar.style.width = `${Math.round((myTower.buildProgress || 0) * 100)}%`;
       const isTouch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-      dom.boostSub.textContent = isTouch ? 'Tap to build • +6 CR per floor' : 'Spacebar • +6 CR per floor';
+      dom.boostSub.textContent = isTouch ? 'Tap to climb faster' : 'Spacebar • Climb faster';
 
       dom.mineDotsCount.textContent = String(myTower.patternLength);
       dom.mineGridLabel.textContent = myGrid === 4 ? '4×4 MEGA' : '3×3';

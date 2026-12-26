@@ -49,9 +49,9 @@ const CAP_FAIL_COOLDOWN_MS = 6000;
 const BEACON_MIN_INTERVAL_MS = 11000;
 const BEACON_MAX_INTERVAL_MS = 22000;
 const STARTING_CREDITS = 150;
-const AUTO_FLOOR_CREDITS = 2;
-const BOOST_FLOOR_CREDITS = 6;
-const FAILED_RAID_CREDITS = 15;
+const AUTO_FLOOR_CREDITS = 0;
+const BOOST_FLOOR_CREDITS = 0;
+const FAILED_RAID_CREDITS = 0;
 const MAX_FEED_ITEMS = 30;
 const MAX_TOWERS = 80;
 const MAX_ACTIVE_TOWERS_PER_PLAYER = 5;
@@ -1311,7 +1311,7 @@ class GameEngine extends EventEmitter {
     if (balance < cost) {
       return {
         ok: false,
-        error: `Not enough Credits! Need ${cost} CR (you have ${balance} CR). Cap rival towers or build floors to earn more.`,
+        error: `Not enough Credits! Need ${cost} CR (you have ${balance} CR). Cap rival towers or purchase Credits to earn more.`,
         cost,
         balance,
       };
