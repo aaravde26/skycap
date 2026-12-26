@@ -15,6 +15,7 @@ const {
   TOWER_TOPS,
   CREDIT_PACKS,
   BOT_PROFILES,
+  MAX_ACTIVE_TOWERS_PER_PLAYER,
   computeBotProbesNeeded,
 } = require('../game-engine');
 const { createAppServer } = require('../server');
@@ -463,7 +464,56 @@ async function runTests() {
   assert.strictEqual(resealed.ok, true);
   assert.strictEqual(dTower.botDecodeProgress, 0, 'Re-Sealing must reset bot decode progress to 0');
 
-  console.log('ALL ZERO-FLASH, TURBO, 4x4 MEGA GRID, PATTERN-HUNTER BOT & CLOUD TESTS PASSED!');
+  console.log('7. Testing Multi-Tower ownership & non-retiring 50 CR uncap...');
+  const e7 = new GameEngine({ dataFile: null, botsEnabled: false });
+  const multi = e7.registerPlayer('multi_player', 'EmpireBuilder', '#38bdf8');
+  const rival = e7.registerPlayer('multi_rival', 'RivalCap', '#fb7185');
+  multi.credits = 500;
+
+  const pat1 = [0, 1, 2, 5, 8, 7];
+  const pat2 = [2, 3, 8, 1, 6, 5];
+  const mt1 = e7.createTower(multi.id, pat1, { initialFloors: 20 });
+  const mt2 = e7.createTower(multi.id, pat2, { initialFloors: 10 });
+  assert.strictEqual(mt1.ok, true);
+  assert.strictEqual(mt2.ok, true);
+  assert.strictEqual(e7.getActiveTowersForPlayer(multi.id).length, 2);
+
+  // Boost specifically tower #2 (mt2) -> only mt2 grows!
+  const boost2 = e7.boostTower(multi.id, mt2.tower.id);
+  assert.strictEqual(boost2.ok, true);
+  assert.strictEqual(mt2.tower.floors, 11);
+  assert.strictEqual(mt1.tower.floors, 20);
+
+  // Rival caps mt1 while mt2 stays active -> Multi pays flat 50 CR to uncap mt1 -> BOTH mt1 & mt2 remain active!
+  const capMt1 = e7.attemptCap(rival.id, mt1.tower.id, pat1);
+  assert.strictEqual(capMt1.ok, true);
+  assert.strictEqual(capMt1.capped, true);
+  assert.strictEqual(mt1.tower.status, 'capped');
+  assert.strictEqual(mt2.tower.status, 'active');
+
+  const crBeforeUncap = multi.credits;
+  const uncapMt1 = e7.uncapTower(multi.id, mt1.tower.id, [8, 5, 2, 1, 0, 3]);
+  assert.strictEqual(uncapMt1.ok, true);
+  assert.strictEqual(uncapMt1.cost, 50);
+  assert.strictEqual(multi.credits, crBeforeUncap - 50);
+  assert.strictEqual(mt1.tower.status, 'active');
+  assert.strictEqual(mt2.tower.status, 'active', 'Other active tower must NOT be retired when uncapping!');
+  assert.strictEqual(e7.getActiveTowersForPlayer(multi.id).length, 2);
+
+  // Equipping a top applies to ALL active towers
+  const buyTopRes = e7.buyTop(multi.id, 'prism');
+  assert.strictEqual(buyTopRes.ok, true);
+  assert.strictEqual(mt1.tower.topId, 'prism');
+  assert.strictEqual(mt2.tower.topId, 'prism');
+
+  // Verify max active tower limit (5)
+  for (let i = 0; i < MAX_ACTIVE_TOWERS_PER_PLAYER - 2; i++) {
+    assert.strictEqual(e7.createTower(multi.id, [0, 5, 6, 1, 8, 3]).ok, true);
+  }
+  assert.strictEqual(e7.getActiveTowersForPlayer(multi.id).length, MAX_ACTIVE_TOWERS_PER_PLAYER);
+  assert.strictEqual(e7.createTower(multi.id, [0, 5, 6, 1, 8, 3]).ok, false);
+
+  console.log('ALL 7 TEST SUITES PASSED!');
 }
 
 runTests().catch((err) => {

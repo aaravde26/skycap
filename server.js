@@ -294,7 +294,7 @@ function createAppServer(options = {}) {
 
         case 'boost': {
           if (!sess.playerId) return;
-          const res = engine.boostTower(sess.playerId);
+          const res = engine.boostTower(sess.playerId, msg.towerId);
           client.send({
             type: 'action_result',
             action: 'boost',
@@ -305,7 +305,7 @@ function createAppServer(options = {}) {
 
         case 'reseal': {
           if (!sess.playerId) return;
-          const res = engine.resealTower(sess.playerId, msg.pattern, msg.gridSize);
+          const res = engine.resealTower(sess.playerId, msg.pattern, msg.gridSize, msg.towerId);
           client.send({
             type: 'action_result',
             action: 'reseal',

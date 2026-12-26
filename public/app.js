@@ -639,11 +639,14 @@
       capTurboDurationMs: 60000,
       bigGridCost: 500,
       bigGridBountyBonus: 150,
+      maxActiveTowers: 5,
     },
     capTurboLocalUntil: 0,
     createGridSize: 3,
     resealGridSize: 3,
     uncapGridSize: 3,
+    selectedMyTowerId: null,
+    mineCreatingNew: false,
     purchaseBusy: false,
     leaderboard: { tallestTowers: [], topCappers: [] },
     feed: [],
@@ -716,8 +719,13 @@
     viewMine: document.getElementById('view-mine'),
     viewInspect: document.getElementById('view-inspect'),
 
-    // My Tower - Create
+    // My Tower - Multi-Tower Switcher & Create
+    mineSwitcher: document.getElementById('mine-switcher'),
+    mineTowerCount: document.getElementById('mine-tower-count'),
+    btnMineNewTower: document.getElementById('btn-mine-new-tower'),
+    mineSwitcherRow: document.getElementById('mine-switcher-row'),
     mineCreate: document.getElementById('mine-create'),
+    btnCancelNewTower: document.getElementById('btn-cancel-new-tower'),
     mineUncapQuick: document.getElementById('mine-uncap-quick'),
     mineCappedList: document.getElementById('mine-capped-list'),
     createGridBadge: document.getElementById('create-grid-badge'),
@@ -1159,8 +1167,18 @@
           if (msg.ok) {
             sfx.towerCreated();
             createPad.clear();
-            showBanner('TOWER RAISED! Your 9-dot seal is locked in secret.', 'info', 3000);
-            setTimeout(() => focusMyTower(), 120);
+            state.mineCreatingNew = false;
+            if (msg.towerId) {
+              state.selectedMyTowerId = msg.towerId;
+            }
+            showBanner('TOWER RAISED! Your secret seal is locked.', 'info', 3000);
+            setTimeout(() => {
+              if (msg.towerId && state.towerMap.has(msg.towerId)) {
+                selectTower(msg.towerId, true);
+              } else {
+                focusMyTower();
+              }
+            }, 140);
           } else {
             dom.createError.textContent = msg.error || 'Could not create tower.';
             dom.createError.classList.remove('hidden');
@@ -1186,7 +1204,15 @@
           if (msg.ok) {
             uncapPad.clear();
             dom.uncapError.classList.add('hidden');
+            state.mineCreatingNew = false;
+            if (msg.towerId) {
+              state.selectedMyTowerId = msg.towerId;
+            }
             switchTab('mine');
+            setTimeout(() => {
+              const t = msg.towerId ? state.towerMap.get(msg.towerId) : null;
+              if (t) focusCameraOnTowerTop(t);
+            }, 120);
           } else {
             dom.uncapError.textContent = msg.error || 'Could not uncap tower.';
             dom.uncapError.classList.remove('hidden');
@@ -1339,9 +1365,21 @@
   // =========================================================
   // UI Panels, Feed & Leaderboard Rendering
   // =========================================================
+  function getMyActiveTowers() {
+    if (!state.me) return [];
+    return state.towers
+      .filter((t) => t.ownerId === state.me.id && t.status === 'active')
+      .sort((a, b) => b.floors - a.floors || a.createdAt - b.createdAt);
+  }
+
   function getMyActiveTower() {
-    if (!state.me) return null;
-    return state.towers.find((t) => t.ownerId === state.me.id && t.status === 'active') || null;
+    const list = getMyActiveTowers();
+    if (list.length === 0) return null;
+    if (state.selectedMyTowerId) {
+      const exact = list.find((t) => t.id === state.selectedMyTowerId);
+      if (exact) return exact;
+    }
+    return list[0];
   }
 
   function updateProfileBadge() {
@@ -1382,6 +1420,8 @@
       focusCameraOnTowerTop(t);
     }
     if (state.me && t.ownerId === state.me.id && t.status === 'active') {
+      state.selectedMyTowerId = t.id;
+      state.mineCreatingNew = false;
       switchTab('mine');
     } else {
       dom.capFeedback.classList.add('hidden');
@@ -1393,15 +1433,76 @@
   }
 
   function updateSidePanel() {
+    const myActiveTowers = getMyActiveTowers();
     const myTower = getMyActiveTower();
+    if (myTower && state.selectedMyTowerId !== myTower.id) {
+      state.selectedMyTowerId = myTower.id;
+    }
+    if (myActiveTowers.length === 0) {
+      state.mineCreatingNew = false;
+    }
+    const maxTowers = state.features.maxActiveTowers || 5;
     const hasBigGrid = Boolean(state.me && state.me.hasBigGrid);
     const balance = state.me ? (state.me.credits || 0) : 0;
     const bigGridCost = state.features.bigGridCost || 500;
 
+    // --- MULTI-TOWER SWITCHER & ALWAYS-VISIBLE CAPPED QUICK-UNCAP ---
+    if (myActiveTowers.length > 0) {
+      dom.mineSwitcher.classList.remove('hidden');
+      dom.mineTowerCount.textContent = String(myActiveTowers.length);
+      dom.btnMineNewTower.disabled = myActiveTowers.length >= maxTowers;
+      dom.btnMineNewTower.textContent = myActiveTowers.length >= maxTowers
+        ? `Max (${maxTowers}/${maxTowers})`
+        : '+ New Tower';
+
+      dom.mineSwitcherRow.innerHTML = '';
+      myActiveTowers.forEach((t, idx) => {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        const isCurrent = !state.mineCreatingNew && myTower && t.id === myTower.id;
+        chip.className = `tower-chip ${isCurrent ? 'active' : ''}`;
+        const gridTag = t.gridSize === 4 ? ' • 4×4' : '';
+        chip.textContent = `#${idx + 1} • ${t.floors}F${gridTag}`;
+        chip.addEventListener('click', () => {
+          state.selectedMyTowerId = t.id;
+          state.mineCreatingNew = false;
+          state.resealOpen = false;
+          dom.resealDrawer.classList.add('hidden');
+          selectTower(t.id, true);
+        });
+        dom.mineSwitcherRow.appendChild(chip);
+      });
+    } else {
+      dom.mineSwitcher.classList.add('hidden');
+    }
+
+    // Always show quick-uncap buttons for ANY of your capped towers (even while you have active towers!)
+    const myCapped = state.me
+      ? state.towers
+          .filter((t) => t.ownerId === state.me.id && t.status === 'capped')
+          .sort((a, b) => b.floors - a.floors)
+      : [];
+    if (myCapped.length > 0) {
+      dom.mineUncapQuick.classList.remove('hidden');
+      dom.mineCappedList.innerHTML = '';
+      myCapped.slice(0, 5).forEach((ct) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'capped-quick-btn';
+        btn.innerHTML = `<span>Uncap ${ct.floors}F Tower</span><span class="capped-quick-cost">${ct.uncapCost} CR</span>`;
+        btn.addEventListener('click', () => selectTower(ct.id, true));
+        dom.mineCappedList.appendChild(btn);
+      });
+    } else {
+      dom.mineUncapQuick.classList.add('hidden');
+    }
+
     // --- MY TOWER TAB ---
-    if (!myTower) {
+    const showCreateForm = !myTower || state.mineCreatingNew;
+    if (showCreateForm) {
       dom.mineCreate.classList.remove('hidden');
       dom.mineActive.classList.add('hidden');
+      dom.btnCancelNewTower.classList.toggle('hidden', myActiveTowers.length === 0);
 
       if (!hasBigGrid && state.createGridSize === 4) {
         state.createGridSize = 3;
@@ -1430,27 +1531,6 @@
         dom.btnCreateGridBuyCredits.classList.toggle('hidden', balance >= bigGridCost);
       }
       dom.createPadLabel.textContent = state.createGridSize === 4 ? 'Draw Your 16-Dot Mega Seal' : 'Draw Your 9-Dot Seal';
-
-      // Show quick-uncap buttons for any of the player's capped towers
-      const myCapped = state.me
-        ? state.towers
-            .filter((t) => t.ownerId === state.me.id && t.status === 'capped')
-            .sort((a, b) => b.floors - a.floors)
-        : [];
-      if (myCapped.length > 0) {
-        dom.mineUncapQuick.classList.remove('hidden');
-        dom.mineCappedList.innerHTML = '';
-        myCapped.slice(0, 3).forEach((ct) => {
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = 'capped-quick-btn';
-          btn.innerHTML = `<span>Uncap ${ct.floors}F Tower</span><span class="capped-quick-cost">${ct.uncapCost} CR</span>`;
-          btn.addEventListener('click', () => selectTower(ct.id, true));
-          dom.mineCappedList.appendChild(btn);
-        });
-      } else {
-        dom.mineUncapQuick.classList.add('hidden');
-      }
 
       createPad.draw();
     } else {
@@ -1575,11 +1655,8 @@
         dom.btnUncapGrid4.classList.toggle('active', state.uncapGridSize === 4);
         uncapPad.setGridSize(state.uncapGridSize);
 
-        const hasOtherActive = Boolean(getMyActiveTower());
         const gridDesc = state.uncapGridSize === 4 ? '6–16 dot (4×4)' : '6–9 dot';
-        dom.uncapNote.innerHTML = hasOtherActive
-          ? `Shatter this cap with a fresh <strong>${gridDesc} seal</strong> (retires your current active tower).`
-          : `Shatter this cap and resume climbing from <strong>${target.floors}F</strong> with a fresh <strong>${gridDesc} seal</strong>.`;
+        dom.uncapNote.innerHTML = `Shatter this cap for <strong>${target.uncapCost} CR</strong> and resume climbing from <strong>${target.floors}F</strong> with a fresh <strong>${gridDesc} seal</strong> — your other active towers stay rising too!`;
         updateUncapButtonState();
         uncapPad.draw();
       } else {
@@ -2762,8 +2839,9 @@
 
     if (e.code === 'Space') {
       e.preventDefault();
-      if (getMyActiveTower()) {
-        sendWS({ type: 'boost' });
+      const mt = getMyActiveTower();
+      if (mt) {
+        sendWS({ type: 'boost', towerId: mt.id });
       }
     } else if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
       state.followTowerId = null;
@@ -2903,8 +2981,21 @@
   });
   dom.btnTurboBuyCredits.addEventListener('click', openCreditsStore);
 
+  dom.btnMineNewTower.addEventListener('click', () => {
+    state.mineCreatingNew = true;
+    dom.createError.classList.add('hidden');
+    createPad.clear();
+    updateSidePanel();
+  });
+
+  dom.btnCancelNewTower.addEventListener('click', () => {
+    state.mineCreatingNew = false;
+    updateSidePanel();
+  });
+
   dom.btnBoost.addEventListener('click', () => {
-    sendWS({ type: 'boost' });
+    const mt = getMyActiveTower();
+    if (mt) sendWS({ type: 'boost', towerId: mt.id });
   });
 
   dom.btnToggleMySeal.addEventListener('click', () => {
@@ -2931,7 +3022,13 @@
 
   dom.btnResealSubmit.addEventListener('click', () => {
     if (resealPad.pattern.length < MIN_DOTS) return;
-    sendWS({ type: 'reseal', pattern: resealPad.pattern, gridSize: state.resealGridSize });
+    const mt = getMyActiveTower();
+    sendWS({
+      type: 'reseal',
+      pattern: resealPad.pattern,
+      gridSize: state.resealGridSize,
+      towerId: mt ? mt.id : undefined,
+    });
   });
 
   dom.btnUncapClear.addEventListener('click', () => uncapPad.clear());

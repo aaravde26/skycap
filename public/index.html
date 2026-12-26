@@ -91,19 +91,32 @@
 
         <!-- MY TOWER VIEW -->
         <div id="view-mine" class="panel-body">
+          <!-- Multi-Tower Switcher (shown whenever you own 1+ active towers) -->
+          <div id="mine-switcher" class="mine-switcher-card hidden">
+            <div class="pad-header">
+              <span class="pad-label">Your Active Towers (<span id="mine-tower-count">0</span>/5)</span>
+              <button id="btn-mine-new-tower" type="button" class="mini-btn accent-mini">+ New Tower</button>
+            </div>
+            <div id="mine-switcher-row" class="mine-switcher-row"></div>
+          </div>
+
+          <!-- Always-accessible Quick Uncap list for any of your capped towers -->
+          <div id="mine-uncap-quick" class="uncap-quick-card hidden" style="margin-bottom: 10px;">
+            <div class="pad-header">
+              <span class="pad-label">Your Capped Towers</span>
+              <span class="badge gold">50 CR Flat Uncap</span>
+            </div>
+            <div id="mine-capped-list" class="capped-quick-list"></div>
+          </div>
+
           <!-- Sub-state A: Create New Tower -->
           <div id="mine-create" class="stack">
-            <div id="mine-uncap-quick" class="uncap-quick-card hidden">
-              <div class="pad-header">
-                <span class="pad-label">Your Capped Towers</span>
-                <span class="badge gold">Pay CR to Uncap</span>
-              </div>
-              <div id="mine-capped-list" class="capped-quick-list"></div>
-            </div>
-
             <div class="section-intro">
-              <h2>Raise a New Tower</h2>
-              <p>Draw a secret <strong>6+ dot seal</strong>. Your pattern <strong>never flashes publicly</strong>—only someone who knows the exact stroke order can cap you.</p>
+              <div class="pad-header" style="margin-bottom: 2px;">
+                <h2>Raise a New Tower</h2>
+                <button id="btn-cancel-new-tower" type="button" class="mini-btn hidden">&larr; Back</button>
+              </div>
+              <p>Draw a secret <strong>6+ dot seal</strong>. You can own up to <strong>5 active towers</strong> at once!</p>
             </div>
 
             <div class="grid-upgrade-card">

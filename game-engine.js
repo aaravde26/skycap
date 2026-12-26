@@ -54,6 +54,7 @@ const BOOST_FLOOR_CREDITS = 6;
 const FAILED_RAID_CREDITS = 15;
 const MAX_FEED_ITEMS = 30;
 const MAX_TOWERS = 80;
+const MAX_ACTIVE_TOWERS_PER_PLAYER = 5;
 
 // Rival Pattern-Hunter Bots that build towers, probe player seals, and cap towers once decoded!
 const BOT_PROFILES = [
@@ -851,22 +852,38 @@ class GameEngine extends EventEmitter {
     }
   }
 
-  getActiveTowerForPlayer(playerId) {
+  getActiveTowersForPlayer(playerId) {
+    const out = [];
     for (const t of this.towers.values()) {
       if (t.ownerId === playerId && t.status === 'active') {
-        return t;
+        out.push(t);
       }
     }
-    return null;
+    return out.sort((a, b) => b.floors - a.floors || a.createdAt - b.createdAt);
+  }
+
+  getActiveTowerForPlayer(playerId, towerId = null) {
+    if (towerId) {
+      const exact = this.towers.get(towerId);
+      if (exact && exact.ownerId === playerId && exact.status === 'active') {
+        return exact;
+      }
+    }
+    const list = this.getActiveTowersForPlayer(playerId);
+    return list[0] || null;
   }
 
   createTower(playerId, rawPattern, opts = {}) {
     const player = this.players.get(playerId);
     if (!player) return { ok: false, error: 'Player not registered.' };
 
-    const existing = this.getActiveTowerForPlayer(playerId);
-    if (existing) {
-      return { ok: false, error: 'You already have an active tower rising on the skyline!' };
+    const activeTowers = this.getActiveTowersForPlayer(playerId);
+    const limit = player.isBot ? 1 : MAX_ACTIVE_TOWERS_PER_PLAYER;
+    if (activeTowers.length >= limit) {
+      return {
+        ok: false,
+        error: `Max ${limit} active tower${limit === 1 ? '' : 's'} reached! Focus your existing towers or wait for one to be capped.`,
+      };
     }
 
     const requestedGrid = sanitizeGridSize(opts.gridSize);
@@ -938,8 +955,8 @@ class GameEngine extends EventEmitter {
     return { ok: true, tower };
   }
 
-  boostTower(playerId) {
-    const tower = this.getActiveTowerForPlayer(playerId);
+  boostTower(playerId, towerId = null) {
+    const tower = this.getActiveTowerForPlayer(playerId, towerId);
     if (!tower) {
       return { ok: false, error: 'You do not have an active tower to build.' };
     }
@@ -975,9 +992,9 @@ class GameEngine extends EventEmitter {
     return { ok: true, floors: tower.floors, flashed: false, nextBoostIn: BOOST_COOLDOWN_MS };
   }
 
-  resealTower(playerId, rawPattern, requestedGridSize) {
+  resealTower(playerId, rawPattern, requestedGridSize, towerId = null) {
     const player = this.players.get(playerId);
-    const tower = this.getActiveTowerForPlayer(playerId);
+    const tower = this.getActiveTowerForPlayer(playerId, towerId);
     if (!player || !tower) {
       return { ok: false, error: 'No active tower to re-seal.' };
     }
@@ -1226,11 +1243,12 @@ class GameEngine extends EventEmitter {
     player.credits = balance - BIG_GRID_COST;
     player.hasBigGrid = true;
 
-    // Let owners with an active tower re-seal onto the 4x4 grid right away
-    const activeTower = this.getActiveTowerForPlayer(playerId);
-    if (activeTower) {
-      activeTower.lastResealAt = 0;
+    // Let owners with active towers re-seal onto the 4x4 grid right away
+    const activeTowers = this.getActiveTowersForPlayer(playerId);
+    for (const t of activeTowers) {
+      t.lastResealAt = 0;
     }
+    const activeTower = activeTowers[0] || null;
 
     this._pushFeed('upgrade', `${player.name} unlocked the 4×4 MEGA GRID (16 dots) for ${BIG_GRID_COST} CR!`, {
       playerId: player.id,
@@ -1297,16 +1315,8 @@ class GameEngine extends EventEmitter {
       };
     }
 
-    // If player already started a smaller active tower, cleanly retire it so they keep 1 active tower
+    // Multi-tower enabled: uncapping an old tower keeps ALL your other active towers rising too!
     const now = Date.now();
-    const otherActive = this.getActiveTowerForPlayer(playerId);
-    if (otherActive && otherActive.id !== tower.id) {
-      otherActive.status = 'capped';
-      otherActive.cappedById = playerId;
-      otherActive.cappedByName = 'Retired';
-      otherActive.cappedAt = now;
-      otherActive.finalFloors = otherActive.floors;
-    }
 
     player.credits = balance - cost;
     player.uncapsCount = (player.uncapsCount || 0) + 1;
@@ -1386,10 +1396,11 @@ class GameEngine extends EventEmitter {
     player.ownedTops.push(topId);
     player.equippedTop = topId;
 
-    const activeTower = this.getActiveTowerForPlayer(playerId);
-    if (activeTower) {
-      activeTower.topId = topId;
+    const activeTowers = this.getActiveTowersForPlayer(playerId);
+    for (const t of activeTowers) {
+      t.topId = topId;
     }
+    const activeTower = activeTowers[0] || null;
 
     this._pushFeed('shop', `${player.name} unlocked the ${item.name} tower top!`, {
       towerId: activeTower ? activeTower.id : null,
@@ -1421,10 +1432,11 @@ class GameEngine extends EventEmitter {
     }
 
     player.equippedTop = topId;
-    const activeTower = this.getActiveTowerForPlayer(playerId);
-    if (activeTower) {
-      activeTower.topId = topId;
+    const activeTowers = this.getActiveTowersForPlayer(playerId);
+    for (const t of activeTowers) {
+      t.topId = topId;
     }
+    const activeTower = activeTowers[0] || null;
 
     const item = TOWER_TOP_MAP.get(topId);
     this.emit('top_equipped', {
@@ -1745,6 +1757,7 @@ class GameEngine extends EventEmitter {
         capTurboDurationMs: CAP_TURBO_DURATION_MS,
         bigGridCost: BIG_GRID_COST,
         bigGridBountyBonus: BIG_GRID_BOUNTY_BONUS,
+        maxActiveTowers: MAX_ACTIVE_TOWERS_PER_PLAYER,
       },
       allowSandboxPurchases: this.allowSandboxPurchases,
       leaderboard: {
@@ -1779,6 +1792,7 @@ module.exports = {
   BOT_MIN_TARGET_FLOORS,
   computeBotProbesNeeded,
   UNCAP_FLAT_COST,
+  MAX_ACTIVE_TOWERS_PER_PLAYER,
   computeUncapCost,
   MIDPOINTS,
   PALETTE,
