@@ -63,20 +63,23 @@ const BOT_PROFILES = [
   { id: 'bot_vex', name: 'VEX', color: '#a78bfa', style: 'spire', topId: 'tesla', initialFloors: 11 },
   { id: 'bot_sora', name: 'SORA', color: '#34d399', style: 'deco', topId: 'garden', initialFloors: 17 },
 ];
-const BOT_MIN_TARGET_FLOORS = 6;
-const BOT_RAID_MIN_MS = 15000;
-const BOT_RAID_MAX_MS = 26000;
-const BOT_BOOST_MIN_MS = 7000;
-const BOT_BOOST_MAX_MS = 15000;
-const BOT_REBUILD_DELAY_MS = 24000;
+const BOT_MIN_TARGET_FLOORS = 12;
+const BOT_NEW_TOWER_GRACE_MS = 60000; // 60s grace after raising/re-sealing before bots probe
+const BOT_TOWER_GRACE_MS = 35000; // At most 1 bot probe every 35s on the same tower (no dogpiling!)
+const BOT_RAID_MIN_MS = 45000;
+const BOT_RAID_MAX_MS = 90000;
+const BOT_BOOST_MIN_MS = 10000;
+const BOT_BOOST_MAX_MS = 22000;
+const BOT_REBUILD_DELAY_MS = 30000;
+const BOT_DECODE_HIT_CHANCE = 0.65; // 35% of bot probes completely miss and learn nothing
 
 function computeBotProbesNeeded(tower) {
   const len = Math.max(MIN_PATTERN_LENGTH, Number(tower.patternLength) || MIN_PATTERN_LENGTH);
-  let base = 4;
-  if (len === 7) base = 6;
-  else if (len === 8) base = 8;
-  else if (len >= 9) base = 10;
-  return sanitizeGridSize(tower.gridSize) === BIG_GRID_SIZE ? Math.round(base * 1.8) : base;
+  let base = 10;
+  if (len === 7) base = 15;
+  else if (len === 8) base = 22;
+  else if (len >= 9) base = 30;
+  return sanitizeGridSize(tower.gridSize) === BIG_GRID_SIZE ? Math.round(base * 2.5) : base;
 }
 
 function generateWrongPatternFor(tower) {
@@ -556,8 +559,8 @@ class GameEngine extends EventEmitter {
       }
       if (!this._botSchedules.has(bot.id)) {
         this._botSchedules.set(bot.id, {
-          nextRaidAt: now + 9000 + i * 4500 + Math.floor(Math.random() * 5000),
-          nextBoostAt: now + 4000 + Math.floor(Math.random() * 7000),
+          nextRaidAt: now + 30000 + i * 15000 + Math.floor(Math.random() * 15000),
+          nextBoostAt: now + 7000 + Math.floor(Math.random() * 10000),
           nextRebuildAt: 0,
         });
       }
@@ -1046,7 +1049,7 @@ class GameEngine extends EventEmitter {
     return { ok: true, tower };
   }
 
-  attemptCap(attackerId, towerId, rawPattern) {
+  attemptCap(attackerId, towerId, rawPattern, now = Date.now()) {
     const attacker = this.players.get(attackerId);
     if (!attacker) return { ok: false, error: 'Player not registered.' };
 
@@ -1059,7 +1062,6 @@ class GameEngine extends EventEmitter {
       return { ok: false, error: 'You cannot cap your own tower!' };
     }
 
-    const now = Date.now();
     const turboActive = now < (attacker.capTurboUntil || 0);
     const cdKey = `${attackerId}:${towerId}`;
     const cd = this.capCooldowns.get(cdKey);
@@ -1556,21 +1558,23 @@ class GameEngine extends EventEmitter {
       if (now >= sched.nextRaidAt || opts.forceRaid) {
         sched.nextRaidAt = now + BOT_RAID_MIN_MS + Math.floor(Math.random() * (BOT_RAID_MAX_MS - BOT_RAID_MIN_MS));
 
-        const target = this._pickBotRaidTarget(bot.id, now);
+        const target = this._pickBotRaidTarget(bot.id, now, opts);
         if (!target) continue;
 
+        target.lastBotProbeAt = now;
         const needed = computeBotProbesNeeded(target);
-        const nextProgress = (target.botDecodeProgress || 0) + 1;
+        const learned = opts.guaranteedHit || Math.random() < BOT_DECODE_HIT_CHANCE;
+        const nextProgress = (target.botDecodeProgress || 0) + (learned ? 1 : 0);
         target.botDecodeProgress = nextProgress;
 
         if (nextProgress >= needed) {
-          // Bot cracked the exact pattern -> CAP the tower!
-          const res = this.attemptCap(bot.id, target.id, target.pattern);
+          // Bot finally cracked the exact pattern after many probes -> CAP the tower!
+          const res = this.attemptCap(bot.id, target.id, target.pattern, now);
           if (res.ok && res.capped) anyBotAction = true;
         } else {
-          // Bot probes with a wrong guess -> alerts owner (+15 CR defense bonus) while closing in!
+          // Bot probes with a wrong guess -> alerts owner (+15 CR defense bonus)
           const wrongPat = generateWrongPatternFor(target);
-          const res = this.attemptCap(bot.id, target.id, wrongPat);
+          const res = this.attemptCap(bot.id, target.id, wrongPat, now);
           if (res.ok) anyBotAction = true;
         }
       }
@@ -1579,11 +1583,18 @@ class GameEngine extends EventEmitter {
     return anyBotAction;
   }
 
-  _pickBotRaidTarget(botId, now) {
+  _pickBotRaidTarget(botId, now, opts = {}) {
     const active = Array.from(this.towers.values()).filter((t) => {
       if (t.status !== 'active' || t.ownerId === botId) return false;
       const cd = this.capCooldowns.get(`${botId}:${t.id}`);
       if (cd && now < cd.expiresAt) return false;
+      if (!opts.ignoreGrace) {
+        // Give brand-new or freshly re-sealed towers a 60s grace window
+        const freshAnchor = Math.max(t.createdAt || 0, t.lastResealAt || 0);
+        if (now - freshAnchor < BOT_NEW_TOWER_GRACE_MS) return false;
+        // Anti-dogpile: at most 1 bot probe every 35s per tower across ALL bots
+        if (t.lastBotProbeAt && now - t.lastBotProbeAt < BOT_TOWER_GRACE_MS) return false;
+      }
       return true;
     });
 

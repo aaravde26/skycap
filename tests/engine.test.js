@@ -432,7 +432,7 @@ async function runTests() {
   );
 
   const victim = e6.registerPlayer('human_victim', 'SkyBuilder', '#38bdf8');
-  const vTowerRes = e6.createTower(victim.id, [0, 1, 2, 5, 8, 7], { initialFloors: 10 });
+  const vTowerRes = e6.createTower(victim.id, [0, 1, 2, 5, 8, 7], { initialFloors: 14 });
   assert.strictEqual(vTowerRes.ok, true);
   const vTower = vTowerRes.tower;
 
@@ -444,13 +444,24 @@ async function runTests() {
     if (info.towerId === vTower.id) botEvents.capped = true;
   });
 
-  // First raid cycle -> bots probe the human's 6-dot tower (doesn't instant-cap on first hit!)
-  let tNow = Date.now() + 10000;
-  e6.runBotCycle(tNow, { force: true, forceRaid: true });
-  // Note: 4 bots run in one cycle, so on a 6-dot (4 probes needed) tower, either early probes fail and 4th cracks it!
-  // Verify bots actually probed AND cracked/capped the human tower!
-  assert.ok(botEvents.failed >= 1, 'Bots should trigger failed probe alerts before cracking');
-  assert.strictEqual(botEvents.capped, true, 'Bots should decode and CAP an un-resealed human tower');
+  // Brand-new tower MUST be protected during 60s grace period (no instant superpower cap!)
+  e6.runBotCycle(Date.now() + 5000, { force: true, forceRaid: true });
+  assert.strictEqual(botEvents.failed, 0, 'Bots must respect 60s new-tower grace period');
+  assert.strictEqual(vTower.status, 'active');
+
+  // After grace period, anti-dogpile limits raids to 1 bot per 35s per tower
+  let tNow = Date.now() + 70000;
+  e6.runBotCycle(tNow, { force: true, forceRaid: true, guaranteedHit: true });
+  assert.strictEqual(botEvents.failed, 1, 'Anti-dogpile: only 1 bot probes a tower per 35s window');
+  assert.strictEqual(vTower.status, 'active', 'Tower must survive early probes');
+
+  // After 10 total spaced-out probes on an un-resealed 6-dot tower, a bot cracks & CAPS it!
+  for (let step = 0; step < 12 && vTower.status === 'active'; step++) {
+    tNow += 45000;
+    e6.runBotCycle(tNow, { force: true, forceRaid: true, guaranteedHit: true });
+  }
+  assert.ok(botEvents.failed >= 9, 'Bots should require many probes before cracking');
+  assert.strictEqual(botEvents.capped, true, 'Bots should eventually decode and CAP an un-resealed tower');
   assert.strictEqual(vTower.status, 'capped');
 
   // Verify Re-Seal resets bot decode progress back to 0!
